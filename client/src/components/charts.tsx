@@ -244,3 +244,16 @@ export function Segmented<T extends string | number>({ value, options, onChange,
     </div>
   );
 }
+
+/** Avancement vers un objectif. */
+export function Progress({ achieved, goal, label }: { achieved: number; goal: number; label: string }) {
+  const pct = goal ? Math.round((achieved / goal) * 100) : 0;
+  return (
+    <div className="flex items-center gap-2">
+      <div className="h-2 min-w-16 flex-1 rounded-full bg-slate-100" role="progressbar" aria-label={label} aria-valuenow={Math.min(100, pct)} aria-valuemin={0} aria-valuemax={100}>
+        <div className={`h-2 rounded-full ${pct >= 100 ? 'bg-emerald-500' : 'bg-indigo-600'}`} style={{ width: `${Math.min(100, pct)}%` }} />
+      </div>
+      <span className="w-12 text-right text-xs font-medium tabular-nums text-slate-700">{pct} %</span>
+    </div>
+  );
+}

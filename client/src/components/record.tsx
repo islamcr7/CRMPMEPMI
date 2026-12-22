@@ -281,7 +281,7 @@ export function InlineField({
               ))}
             </select>
           ) : (
-            <input ref={inputRef} type={type} step={type === 'number' ? '0.01' : undefined} value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={onKeyDown} className={inputCls} />
+            <input ref={inputRef} type={type} step={type === 'number' ? 'any' : undefined} value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={onKeyDown} className={inputCls} />
           )}
           <button type="submit" disabled={saving} className="rounded-md bg-indigo-600 p-1.5 text-on-accent hover:bg-indigo-700" aria-label={t("Enregistrer")}>
             {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
@@ -330,7 +330,7 @@ export function useFieldSaver(path: string, enabled = true) {
 
 export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: { value: T; label: string; count?: number }[]; value: T; onChange: (v: T) => void }) {
   return (
-    <div role="tablist" className="flex gap-1 overflow-x-auto border-b border-slate-200 px-2">
+    <div role="tablist" className="flex gap-1 overflow-x-auto overflow-y-hidden border-b border-slate-200 px-2">
       {tabs.map((t) => (
         <button
           key={t.value}

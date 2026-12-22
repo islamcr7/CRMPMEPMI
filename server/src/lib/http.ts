@@ -39,6 +39,15 @@ export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
       return;
     }
   }
+  // Erreurs de lecture du corps de la requête (express.json / express.raw)
+  if (err?.type === 'entity.too.large') {
+    res.status(413).json({ error: 'Fichier trop volumineux' });
+    return;
+  }
+  if (err?.type === 'entity.parse.failed') {
+    res.status(400).json({ error: 'Données invalides' });
+    return;
+  }
   console.error(err);
   res.status(500).json({ error: 'Erreur interne du serveur' });
 };

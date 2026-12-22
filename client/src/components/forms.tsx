@@ -5,10 +5,11 @@ import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { ACTIVITY_TYPES, COMPANY_SIZES, CONTACT_STATUSES, STAGES } from '../lib/labels';
 import { fromDateTimeInput, fullName, toDateInput, toDateTimeInput } from '../lib/format';
-import type { Activity, ActivityType, Company, Contact, ContactStatus, Deal, DealStage } from '../types';
+import type { Activity, ActivityType, Company, Contact, ContactStatus, CustomValues, Deal, DealStage } from '../types';
 import { ErrorBox, FormActions, Input, Modal, Select, Textarea } from './ui';
 import { EntityPicker, UserSelect } from './pickers';
 import { toast } from './feedback';
+import { CustomFieldInputs } from './customFields';
 
 import { t } from '../lib/i18n';
 /** Mutation qui rafraîchit toutes les données après succès (simple et toujours cohérent). */
@@ -46,6 +47,7 @@ export function CompanyForm({ open, onClose, company, onSaved }: { open: boolean
     city: company?.city ?? '',
     country: company?.country ?? '',
     notes: company?.notes ?? '',
+    custom: (company?.custom ?? {}) as CustomValues,
     ownerId: company ? company.ownerId : user?.id ?? null,
   });
   const save = useSave<Company>('/companies', company?.id);
@@ -76,6 +78,7 @@ export function CompanyForm({ open, onClose, company, onSaved }: { open: boolean
           <Input label={t("Ville")} value={f.city} onChange={set('city')} />
           <Input label={t("Pays")} value={f.country} onChange={set('country')} />
           <UserSelect value={f.ownerId} onChange={(ownerId) => patch({ ownerId })} />
+          <CustomFieldInputs entity="COMPANY" values={f.custom} onChange={(custom) => patch({ custom })} />
           <Textarea label={t("Notes")} value={f.notes} onChange={set('notes')} className="sm:col-span-2" />
         </div>
         <FormActions onCancel={onClose} loading={save.isPending} />
@@ -111,6 +114,7 @@ export function ContactForm({
     notes: contact?.notes ?? '',
     companyId: company?.id ?? null,
     companyName: company?.name ?? null,
+    custom: (contact?.custom ?? {}) as CustomValues,
     ownerId: contact ? contact.ownerId : user?.id ?? null,
   });
   const save = useSave<Contact>('/contacts', contact?.id);
@@ -139,6 +143,7 @@ export function ContactForm({
           </Select>
           <Input label={t("Source")} value={f.source} onChange={set('source')} placeholder={t("Salon, site web, recommandation…")} />
           <UserSelect value={f.ownerId} onChange={(ownerId) => patch({ ownerId })} />
+          <CustomFieldInputs entity="CONTACT" values={f.custom} onChange={(custom) => patch({ custom })} />
           <Textarea label={t("Notes")} value={f.notes} onChange={set('notes')} className="sm:col-span-2" />
         </div>
         <FormActions onCancel={onClose} loading={save.isPending} />
@@ -175,6 +180,7 @@ export function DealForm({
     companyName: company?.name ?? null,
     contactId: contact?.id ?? null,
     contactName: contact ? fullName(contact) : null,
+    custom: (deal?.custom ?? {}) as CustomValues,
     ownerId: deal ? deal.ownerId : user?.id ?? null,
   });
   const save = useSave<Deal>('/deals', deal?.id);
@@ -218,6 +224,7 @@ export function DealForm({
             onChange={(contactId, contactName) => patch({ contactId, contactName })}
           />
           <UserSelect value={f.ownerId} onChange={(ownerId) => patch({ ownerId })} />
+          <CustomFieldInputs entity="DEAL" values={f.custom} onChange={(custom) => patch({ custom })} />
           <Textarea label={t("Notes")} value={f.notes} onChange={set('notes')} className="sm:col-span-2" />
         </div>
         {deal && (

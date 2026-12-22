@@ -21,6 +21,9 @@ import CollectionsPage from './pages/Collections';
 import DealDetailPage from './pages/DealDetail';
 import ProductsPage from './pages/Products';
 import SettingsPage from './pages/Settings';
+import ReportsPage from './pages/Reports';
+import CustomFieldsPage from './pages/CustomFields';
+import AuditPage from './pages/Audit';
 
 /** Page réservée aux rôles ayant l'un des droits indiqués ; sinon retour au tableau de bord. */
 function Guard({ any, children }: { any: string[]; children: ReactNode }) {
@@ -74,6 +77,9 @@ export default function App() {
           <Route path="products" element={g(['products.view'], <ProductsPage />)} />
           <Route path="users" element={g(['admin.users'], <UsersPage />)} />
           <Route path="roles" element={g(['admin.roles'], <RolesPage />)} />
+          <Route path="reports" element={g(['reports.view'], <ReportsPage />)} />
+          <Route path="custom-fields" element={g(['admin.fields'], <CustomFieldsPage />)} />
+          <Route path="audit" element={g(['admin.audit'], <AuditPage />)} />
           <Route path="settings" element={g(['admin.settings'], <SettingsPage />)} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>

@@ -5,6 +5,8 @@ import { prisma } from '../lib/prisma.js';
 import { notFound, optDate, optId, optStr, qs } from '../lib/http.js';
 import { assertAssignable, scope, type AuthUser } from '../middleware/auth.js';
 import { relatedIncludes } from '../lib/visibility.js';
+import { audit, auditUpdate } from '../lib/audit.js';
+import { customSchema, mergeCustom } from '../lib/customFields.js';
 
 const router = Router();
 
@@ -34,7 +36,11 @@ const schema = z.object({
   companyId: optId,
   contactId: optId,
   ownerId: optId,
+  custom: customSchema,
 });
+
+const AUDITED = ['title', 'amount', 'stage', 'probability', 'expectedCloseDate', 'notes', 'companyId', 'contactId', 'ownerId'];
+const auditRef = (r: { id: string; title: string }) => ({ id: r.id, label: r.title });
 
 router.get('/', async (req, res) => {
   const q = qs(req, 'q');
@@ -86,37 +92,43 @@ function stageSideEffects(stage: DealStage | undefined, probability: number | un
 }
 
 router.post('/', async (req, res) => {
-  const data = schema.parse(req.body);
+  const { custom: customPatch, ...data } = schema.parse(req.body);
   assertAssignable(req.user!, data.ownerId);
   const stage = data.stage ?? 'NEW';
+  const custom = await mergeCustom('DEAL', {}, customPatch);
   const deal = await prisma.deal.create({
     data: {
       ...data,
+      custom: custom.data,
       stage,
       ...stageSideEffects(stage, data.probability),
       ownerId: data.ownerId === undefined ? req.user!.id : data.ownerId,
     },
     include,
   });
+  await audit(req, 'CREATE', 'deal', auditRef(deal), custom.changes);
   res.status(201).json(deal);
 });
 
 router.patch('/:id', async (req, res) => {
-  const data = schema.partial().parse(req.body);
+  const { custom: customPatch, ...data } = schema.partial().parse(req.body);
   assertAssignable(req.user!, data.ownerId);
   const current = await findScoped(String(req.params.id), req.user!);
   const stageChanged = data.stage && data.stage !== current.stage;
+  const custom = await mergeCustom('DEAL', current.custom, customPatch);
   const deal = await prisma.deal.update({
     where: { id: current.id },
-    data: { ...data, ...(stageChanged ? stageSideEffects(data.stage, data.probability) : {}) },
+    data: { ...data, custom: custom.data, ...(stageChanged ? stageSideEffects(data.stage, data.probability) : {}) },
     include,
   });
+  await auditUpdate(req, 'deal', auditRef(deal), current, deal, AUDITED, custom.changes);
   res.json(deal);
 });
 
 router.delete('/:id', async (req, res) => {
   const deal = await findScoped(String(req.params.id), req.user!);
   await prisma.deal.delete({ where: { id: deal.id } });
+  await audit(req, 'DELETE', 'deal', auditRef(deal));
   res.status(204).end();
 });
 

@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { HttpError } from '../lib/http.js';
 import { requirePerm } from '../middleware/auth.js';
+import { audit, auditUpdate } from '../lib/audit.js';
 
 const router = Router();
 
@@ -36,6 +37,7 @@ router.post('/', requirePerm('admin.users'), async (req, res) => {
     data: { ...data, passwordHash: await bcrypt.hash(password, 10) },
     select: publicUser,
   });
+  await audit(req, 'CREATE', 'user', { id: user.id, label: user.name }, [{ field: 'roleId', from: null, to: user.role.name }]);
   res.status(201).json(user);
 });
 
@@ -63,11 +65,14 @@ router.patch('/:id', requirePerm('admin.users'), async (req, res) => {
     throw new HttpError(400, 'Vous ne pouvez pas désactiver ou rétrograder votre propre compte');
   }
   await assertKeepsAnAdmin(id, data);
+  const before = await prisma.user.findUniqueOrThrow({ where: { id }, select: publicUser });
   const user = await prisma.user.update({
     where: { id },
     data: { ...data, ...(password ? { passwordHash: await bcrypt.hash(password, 10) } : {}) },
     select: publicUser,
   });
+  // Le changement de mot de passe est noté, jamais sa valeur
+  await auditUpdate(req, 'user', { id: user.id, label: user.name }, before, user, ['name', 'roleId', 'active'], password ? [{ field: 'password', from: null, to: null }] : []);
   res.json(user);
 });
 

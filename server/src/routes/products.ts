@@ -2,8 +2,9 @@ import { Router } from 'express';
 import { z } from 'zod';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma.js';
-import { optStr, qs } from '../lib/http.js';
+import { notFound, optStr, qs } from '../lib/http.js';
 import { requirePerm } from '../middleware/auth.js';
+import { audit, auditUpdate } from '../lib/audit.js';
 
 const router = Router();
 
@@ -39,17 +40,23 @@ router.get('/', requirePerm('products.view'), async (req, res) => {
 
 router.post('/', requirePerm('products.manage'), async (req, res) => {
   const product = await prisma.product.create({ data: schema.parse(req.body) });
+  await audit(req, 'CREATE', 'product', { id: product.id, label: product.name });
   res.status(201).json(product);
 });
 
 router.patch('/:id', requirePerm('products.manage'), async (req, res) => {
-  const product = await prisma.product.update({ where: { id: String(req.params.id) }, data: schema.partial().parse(req.body) });
+  const data = schema.partial().parse(req.body);
+  const current = await prisma.product.findUnique({ where: { id: String(req.params.id) } });
+  if (!current) throw notFound('Produit');
+  const product = await prisma.product.update({ where: { id: current.id }, data });
+  await auditUpdate(req, 'product', { id: product.id, label: product.name }, current, product, ['name', 'sku', 'description', 'unit', 'unitPrice', 'taxRate', 'active']);
   res.json(product);
 });
 
 // Les lignes de documents copient les valeurs : supprimer un produit n'altère aucun devis/facture.
 router.delete('/:id', requirePerm('products.manage'), async (req, res) => {
-  await prisma.product.delete({ where: { id: String(req.params.id) } });
+  const product = await prisma.product.delete({ where: { id: String(req.params.id) } });
+  await audit(req, 'DELETE', 'product', { id: product.id, label: product.name });
   res.status(204).end();
 });
 

@@ -16,6 +16,10 @@ import { ActivityComposer, InlineField, RecordHeader, StagePath, Tabs, Timeline,
 import { Owner } from '../components/OwnerCell';
 import { EntityPicker, useUsers } from '../components/pickers';
 
+import { Attachments } from '../components/Attachments';
+import { CustomFieldRows } from '../components/customFields';
+import { RecordHistory } from '../components/History';
+
 import { t } from '../lib/i18n';
 const CONTACT_PATH: PathStep[] = [
   { value: 'LEAD', label: t('Piste'), guidance: [t('Vérifier les coordonnées et l’entreprise.'), t('Premier contact : appel ou email de présentation.')] },
@@ -31,7 +35,7 @@ export default function ContactDetailPage() {
   const { user, can } = useAuth();
   const canEdit = can('contacts.edit');
   const showActivity = can('activities.view');
-  const [tab, setTab] = useState<'activity' | 'details'>(showActivity ? 'activity' : 'details');
+  const [tab, setTab] = useState<'activity' | 'details' | 'history'>(showActivity ? 'activity' : 'details');
   const [newDeal, setNewDeal] = useState(false);
   const save = useFieldSaver(`/contacts/${id}`, canEdit);
 
@@ -140,6 +144,7 @@ export default function ContactDetailPage() {
             tabs={[
               ...(showActivity ? [{ value: 'activity' as const, label: t('Activité'), count: c.activities?.length ?? 0 }] : []),
               { value: 'details', label: t('Détails') },
+              { value: 'history', label: t('Historique') },
             ]}
           />
           {tab === 'activity' && showActivity ? (
@@ -147,6 +152,8 @@ export default function ContactDetailPage() {
               {can('activities.create') && <ActivityComposer links={{ contactId: c.id, companyId: c.companyId }} />}
               <Timeline activities={c.activities ?? []} />
             </>
+          ) : tab === 'history' ? (
+            <RecordHistory entity="contact" id={c.id} />
           ) : (
             <dl className="grid gap-x-8 px-4 py-2 sm:grid-cols-2">
               <InlineField label={t("Prénom")} value={c.firstName} onSave={save('firstName', (v) => v)} />
@@ -187,6 +194,7 @@ export default function ContactDetailPage() {
                 options={[{ value: '', label: t('— Non attribué —') }, ...(users ?? []).filter((u) => u.active).map((u) => ({ value: u.id, label: u.name }))]}
                 onSave={user?.scope === 'OWN' ? undefined : save('ownerId')}
               />
+              <CustomFieldRows entity="CONTACT" values={c.custom} save={save} />
               <InlineField label={t("Créé le")} value={formatDate(c.createdAt)} readOnly />
               <InlineField label={t("Notes")} type="textarea" value={c.notes} onSave={save('notes')} className="sm:col-span-2" />
             </dl>
@@ -209,6 +217,7 @@ export default function ContactDetailPage() {
           <Card title={t('Devis & factures ({n})', { n: c.documents?.length ?? 0 })}>
             <DocumentRows documents={c.documents ?? []} />
           </Card>
+          <Attachments parent={{ key: 'contactId', id: c.id }} canEdit={canEdit} />
         </div>
       </div>
 

@@ -28,9 +28,12 @@ export function useMoney() {
   return (v: Money | null | undefined, compact = false) => formatMoney(v, currency, compact);
 }
 
+/** Une date seule (AAAA-MM-JJ) reste ce jour-là, quel que soit le fuseau horaire. */
+const parseDate = (v: string | Date) => new Date(typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? `${v}T00:00:00` : v);
+
 export function formatDate(value: string | Date | null | undefined, withTime = false) {
   if (!value) return '—';
-  const d = new Date(value);
+  const d = parseDate(value);
   return d.toLocaleDateString(locale(), {
     day: '2-digit',
     month: 'short',
@@ -42,7 +45,7 @@ export function formatDate(value: string | Date | null | undefined, withTime = f
 /** Pour les champs <input type="date"> */
 export function toDateInput(value: string | Date | null | undefined) {
   if (!value) return '';
-  const d = new Date(value);
+  const d = parseDate(value);
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }

@@ -2,12 +2,14 @@ import { useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
+  BarChart3,
   Building2,
   CheckSquare,
   ChevronDown,
   ChevronsLeft,
   ChevronsRight,
   FileText,
+  History,
   KanbanSquare,
   LayoutDashboard,
   LogOut,
@@ -15,6 +17,7 @@ import {
   Receipt,
   Settings,
   ShieldCheck,
+  SlidersHorizontal,
   UserCog,
   Users,
   Wallet,
@@ -75,6 +78,7 @@ const GROUPS: Group[] = [
               ? { value: c.myToday, tone: 'neutral', title: t('{n} tâche(s) aujourd’hui', { n: c.myToday }) }
               : null,
       },
+      { to: '/reports', label: t('Rapports'), icon: BarChart3, perm: 'reports.view' },
     ],
   },
   {
@@ -105,6 +109,8 @@ const GROUPS: Group[] = [
     items: [
       { to: '/users', label: t('Utilisateurs'), icon: UserCog, perm: 'admin.users' },
       { to: '/roles', label: t('Rôles & droits'), icon: ShieldCheck, perm: 'admin.roles' },
+      { to: '/custom-fields', label: t('Champs personnalisés'), icon: SlidersHorizontal, perm: 'admin.fields' },
+      { to: '/audit', label: t('Journal d’audit'), icon: History, perm: 'admin.audit' },
       { to: '/settings', label: t('Paramètres'), icon: Settings, perm: 'admin.settings' },
     ],
   },

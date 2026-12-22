@@ -16,8 +16,18 @@ export const config = {
     maxSteps: Number(process.env.AI_MAX_STEPS ?? 8),
     timeoutMs: Number(process.env.AI_TIMEOUT_MS ?? 60_000),
   },
+  /** Envoi d’emails (devis, factures, relances) par un serveur SMTP */
+  smtp: {
+    host: process.env.SMTP_HOST ?? '',
+    port: Number(process.env.SMTP_PORT || 587),
+    user: process.env.SMTP_USER ?? '',
+    pass: process.env.SMTP_PASS ?? '',
+    /** Adresse d’expédition ; par défaut, l’identifiant SMTP */
+    from: process.env.SMTP_FROM || process.env.SMTP_USER || '',
+  },
 };
 
+export const mailConfigured = () => !!(config.smtp.host && config.smtp.from);
 export const aiConfigured = () => !!(config.ai.baseUrl && config.ai.model);
 
 if (!config.jwtSecret || config.jwtSecret.length < 16) {

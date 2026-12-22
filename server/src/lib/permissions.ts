@@ -18,6 +18,9 @@ export const ACTION_LABELS: Record<string, string> = {
   roles: 'Gérer les rôles',
   settings: 'Modifier les paramètres',
   use: 'Utiliser l’assistant',
+  targets: 'Fixer les objectifs',
+  fields: 'Gérer les champs personnalisés',
+  audit: 'Consulter le journal d’audit',
 };
 
 export const MODULES = [
@@ -28,9 +31,10 @@ export const MODULES = [
   { key: 'quotes', label: 'Devis', actions: ['view', 'create', 'edit', 'delete'] },
   { key: 'invoices', label: 'Factures', actions: ['view', 'create', 'edit', 'delete', 'payments', 'credit'] },
   { key: 'products', label: 'Produits', actions: ['view', 'manage'] },
+  { key: 'reports', label: 'Rapports', actions: ['view', 'targets'] },
   { key: 'data', label: 'Import / export', actions: ['import', 'export'] },
   { key: 'ai', label: 'Assistant IA', actions: ['use'] },
-  { key: 'admin', label: 'Administration', actions: ['users', 'roles', 'settings'] },
+  { key: 'admin', label: 'Administration', actions: ['users', 'roles', 'settings', 'fields', 'audit'] },
 ] as const;
 
 export const ALL_PERMISSIONS: string[] = MODULES.flatMap((m) => m.actions.map((a) => `${m.key}.${a}`));
@@ -66,7 +70,7 @@ export const DEFAULT_ROLES = [
       crud('activities'),
       crud('quotes'),
       crud('invoices', ['view', 'create', 'edit', 'payments']),
-      ['products.view', 'products.manage', 'data.import', 'data.export', 'ai.use'],
+      ['products.view', 'products.manage', 'reports.view', 'reports.targets', 'data.import', 'data.export', 'ai.use'],
     ),
   },
   {
@@ -81,7 +85,7 @@ export const DEFAULT_ROLES = [
       crud('deals'),
       crud('activities'),
       crud('quotes'),
-      ['invoices.view', 'invoices.create', 'invoices.edit', 'products.view', 'data.import', 'data.export', 'ai.use'],
+      ['invoices.view', 'invoices.create', 'invoices.edit', 'products.view', 'reports.view', 'data.import', 'data.export', 'ai.use'],
     ),
   },
   {
@@ -93,7 +97,7 @@ export const DEFAULT_ROLES = [
     permissions: pick(
       ['companies.view', 'contacts.view', 'deals.view', 'activities.view', 'activities.create', 'quotes.view'],
       crud('invoices', ['view', 'create', 'edit', 'delete', 'payments', 'credit']),
-      ['products.view', 'products.manage', 'data.export', 'ai.use'],
+      ['products.view', 'products.manage', 'reports.view', 'data.export', 'ai.use'],
     ),
   },
   {

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { HttpError, notFound, optStr } from '../lib/http.js';
 import { can, FORBIDDEN, requirePerm } from '../middleware/auth.js';
+import { audit, auditUpdate } from '../lib/audit.js';
 import { ACTION_LABELS, ADMIN_LOCKED, ALL_PERMISSIONS, MODULES, sanitizePermissions } from '../lib/permissions.js';
 
 const router = Router();
@@ -32,6 +33,7 @@ const schema = z.object({
 router.post('/', requirePerm('admin.roles'), async (req, res) => {
   const data = schema.parse(req.body);
   const role = await prisma.appRole.create({ data: { ...data, permissions: sanitizePermissions(data.permissions) } });
+  await audit(req, 'CREATE', 'role', { id: role.id, label: role.name }, [{ field: 'permissions', from: null, to: role.permissions.join(', ') }]);
   res.status(201).json(role);
 });
 
@@ -46,6 +48,18 @@ router.patch('/:id', requirePerm('admin.roles'), async (req, res) => {
     if (permissions) permissions = [...new Set([...permissions, ...ADMIN_LOCKED])];
   }
   const role = await prisma.appRole.update({ where: { id: current.id }, data: { ...data, ...(permissions ? { permissions } : {}) } });
+  // Droits ajoutés et retirés, plutôt que les deux listes complètes
+  const removed = current.permissions.filter((p) => !role.permissions.includes(p));
+  const added = role.permissions.filter((p) => !current.permissions.includes(p));
+  await auditUpdate(
+    req,
+    'role',
+    { id: role.id, label: role.name },
+    current,
+    role,
+    ['name', 'description', 'scope'],
+    removed.length || added.length ? [{ field: 'permissions', from: removed.join(', ') || null, to: added.join(', ') || null }] : [],
+  );
   res.json(role);
 });
 
@@ -55,6 +69,7 @@ router.delete('/:id', requirePerm('admin.roles'), async (req, res) => {
   if (role.system) throw new HttpError(409, 'Le rôle Administrateur ne peut pas être supprimé');
   if (role._count.users > 0) throw new HttpError(409, 'Ce rôle est attribué à des utilisateurs : changez d’abord leur rôle');
   await prisma.appRole.delete({ where: { id: role.id } });
+  await audit(req, 'DELETE', 'role', { id: role.id, label: role.name });
   res.status(204).end();
 });
 

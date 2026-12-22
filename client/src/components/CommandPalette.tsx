@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
+  BarChart3,
   Building2,
   CalendarPlus,
   CheckSquare,
@@ -19,6 +20,7 @@ import {
   Sparkles,
   Settings,
   ShieldCheck,
+  SlidersHorizontal,
   Sun,
   UserPlus,
   Users,
@@ -95,8 +97,11 @@ export function CommandPalette({ open, onClose, setTheme }: { open: boolean; onC
       { key: 'p-invoices', icon: Receipt, title: t('Factures & avoirs'), run: go('/documents/invoices'), perm: 'invoices.view' },
       { key: 'p-collections', icon: Wallet, title: t('Recouvrement'), keywords: t('impayes relances retard'), run: go('/collections'), perm: 'invoices.view' },
       { key: 'p-products', icon: Package, title: t('Produits & services'), keywords: t('catalogue'), run: go('/products'), perm: 'products.view' },
+      { key: 'p-reports', icon: BarChart3, title: t('Rapports'), keywords: t('chiffre affaires objectifs statistiques previsions'), run: go('/reports'), perm: 'reports.view' },
       { key: 'p-users', icon: Users, title: t('Utilisateurs'), keywords: t('equipe admin'), run: go('/users'), perm: 'admin.users' },
       { key: 'p-roles', icon: ShieldCheck, title: t('Rôles & droits'), keywords: t('permissions acces securite'), run: go('/roles'), perm: 'admin.roles' },
+      { key: 'p-fields', icon: SlidersHorizontal, title: t('Champs personnalisés'), keywords: t('ajouter champ fiche'), run: go('/custom-fields'), perm: 'admin.fields' },
+      { key: 'p-audit', icon: History, title: t('Journal d’audit'), keywords: t('historique modifications qui quand'), run: go('/audit'), perm: 'admin.audit' },
       { key: 'p-settings', icon: Settings, title: t('Paramètres'), keywords: t('entreprise tva devise'), run: go('/settings'), perm: 'admin.settings' },
       { key: 'a-assistant', icon: Sparkles, title: t('Ouvrir l’assistant IA'), keywords: t('ia ai chat question aide copilote'), run: () => window.dispatchEvent(new Event('crm:assistant-open')), perm: 'ai.use' },
       { key: 't-dark', icon: Moon, title: t('Passer en thème sombre'), keywords: t('mode nuit dark'), run: () => setTheme('dark') },

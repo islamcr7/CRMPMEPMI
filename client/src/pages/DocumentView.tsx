@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, BellRing, CheckCircle2, FileMinus, FileOutput, Pencil, Printer, Send, Trash2, Wallet, XCircle } from 'lucide-react';
+import { ArrowLeft, BellRing, CheckCircle2, Download, FileMinus, FileOutput, Mail, Pencil, Printer, Send, Trash2, Wallet, XCircle } from 'lucide-react';
 import { api } from '../lib/api';
 import { formatDate, fullName, isOverdue, toDateInput, useMoney, useSettings } from '../lib/format';
 import { DOC_STATUSES, DOC_TYPES, PAYMENT_METHODS, label } from '../lib/labels';
@@ -10,7 +10,11 @@ import { Badge, Button, Card, ErrorBox, FormActions, Input, Modal, Select, Spinn
 import { useAuth } from '../lib/auth';
 import { confirmDialog, toast } from '../components/feedback';
 
-import { locale, t } from '../lib/i18n';
+import { Attachments } from '../components/Attachments';
+import { EmailDialog, useEmailStatus } from '../components/EmailDialog';
+import { RecordHistory } from '../components/History';
+
+import { getLang, locale, t } from '../lib/i18n';
 const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 
 function PaymentModal({ doc, remaining, onClose }: { doc: DocumentFull; remaining: number; onClose: () => void }) {
@@ -65,6 +69,8 @@ export default function DocumentViewPage() {
   const { can } = useAuth();
   const { data: org } = useSettings();
   const [paying, setPaying] = useState(false);
+  const [mailing, setMailing] = useState<'send' | 'reminder' | null>(null);
+  const emailEnabled = useEmailStatus().data?.enabled ?? false;
   const [notice, setNotice] = useState<string | null>(null);
   const { data: doc, isLoading, error } = useQuery({ queryKey: ['document', id], queryFn: () => api<DocumentFull>(`/documents/${id}`) });
 
@@ -92,7 +98,7 @@ export default function DocumentViewPage() {
     },
   });
   const remind = useMutation({
-    mutationFn: () => api<{ reminderCount: number; email: { to: string; subject: string; body: string } }>(`/documents/${id}/reminders`, 'POST'),
+    mutationFn: () => api<{ reminderCount: number; email: { to: string; subject: string; body: string } }>(`/documents/${id}/reminders?lang=${getLang()}`, 'POST'),
     onSuccess: ({ reminderCount, email }) => {
       onDone();
       setNotice(t('Relance n°{n} enregistrée dans l’historique du client. Votre messagerie s’ouvre avec un email prérempli.', { n: reminderCount }));
@@ -202,13 +208,24 @@ export default function DocumentViewPage() {
                 <Button variant="secondary" onClick={() => confirmStatus('PAID', t('Marquer la facture comme soldée ?'), t('Un paiement de {amount} (reste dû) sera enregistré à la date du jour.', { amount: money(remaining) }))} disabled={busy}>
                   <CheckCircle2 className="h-4 w-4" /> {t("Soldée")}
                 </Button>
-                <Button variant="secondary" onClick={() => remind.mutate()} loading={remind.isPending} disabled={busy}>
+                <Button variant="secondary" onClick={() => (emailEnabled ? setMailing('reminder') : remind.mutate())} loading={remind.isPending} disabled={busy}>
                   <BellRing className="h-4 w-4" /> {t("Relancer")}
                 </Button>
               </>
             )}
+            {emailEnabled && can(`${mod}.edit`) && doc.status !== 'CANCELLED' && !(isInvoice && doc.status === 'DRAFT') && (
+              <Button variant="secondary" onClick={() => setMailing('send')} disabled={busy}>
+                <Mail className="h-4 w-4" /> {t("Envoyer par email")}
+              </Button>
+            )}
+            <a
+              href={`/api/documents/${doc.id}/pdf?lang=${getLang()}`}
+              className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 shadow-sm transition-colors hover:bg-slate-50"
+            >
+              <Download className="h-4 w-4" /> {t("PDF")}
+            </a>
             <Button variant="secondary" onClick={() => window.print()}>
-              <Printer className="h-4 w-4" /> {t("Imprimer / PDF")}
+              <Printer className="h-4 w-4" /> {t("Imprimer")}
             </Button>
             {isInvoice && (doc.status === 'SENT' || doc.status === 'PAID') && !hasCredit && can('invoices.credit') && (
               <Button
@@ -330,7 +347,7 @@ export default function DocumentViewPage() {
         <header className="flex flex-col justify-between gap-6 sm:flex-row">
           <div className="text-sm text-slate-600">
             <div className="text-lg font-semibold text-slate-900">
-              {org?.name} {org?.legalForm && <span className="text-sm font-normal text-slate-500">{org.legalForm}</span>}
+              {org?.name} {org?.legalForm && !org.name.toLowerCase().endsWith(org.legalForm.toLowerCase()) && <span className="text-sm font-normal text-slate-500">{org.legalForm}</span>}
             </div>
             {org?.address && <div>{org.address}</div>}
             {(org?.city || org?.country) && <div>{[org?.city, org?.country].filter(Boolean).join(', ')}</div>}
@@ -367,20 +384,20 @@ export default function DocumentViewPage() {
           <thead>
             <tr className="border-b-2 border-slate-800 text-left text-xs uppercase tracking-wide text-slate-600">
               <th className="py-2">{t("Désignation")}</th>
-              <th className="py-2 text-right">{t("Qté")}</th>
-              <th className="py-2 text-right">{t("P.U. HT")}</th>
-              <th className="hidden py-2 text-right sm:table-cell">{t("TVA")}</th>
-              <th className="py-2 text-right">{t("Total HT")}</th>
+              <th className="whitespace-nowrap py-2 pl-4 text-right">{t("Qté")}</th>
+              <th className="whitespace-nowrap py-2 pl-4 text-right">{t("P.U. HT")}</th>
+              <th className="hidden whitespace-nowrap py-2 pl-4 text-right sm:table-cell">{t("TVA")}</th>
+              <th className="whitespace-nowrap py-2 pl-4 text-right">{t("Total HT")}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-200">
             {doc.lines.map((l, i) => (
               <tr key={l.id ?? i}>
                 <td className="py-2.5 pr-4 text-slate-800">{l.description}</td>
-                <td className="py-2.5 text-right tabular-nums">{Number(l.quantity).toLocaleString(locale())}</td>
-                <td className="py-2.5 text-right tabular-nums">{money(l.unitPrice)}</td>
-                <td className="hidden py-2.5 text-right tabular-nums sm:table-cell">{Number(l.taxRate)} %</td>
-                <td className="py-2.5 text-right tabular-nums">{money(Number(l.quantity) * Number(l.unitPrice))}</td>
+                <td className="whitespace-nowrap py-2.5 pl-4 text-right tabular-nums">{Number(l.quantity).toLocaleString(locale())}</td>
+                <td className="whitespace-nowrap py-2.5 pl-4 text-right tabular-nums">{money(l.unitPrice)}</td>
+                <td className="hidden whitespace-nowrap py-2.5 pl-4 text-right tabular-nums sm:table-cell">{Number(l.taxRate)} %</td>
+                <td className="whitespace-nowrap py-2.5 pl-4 text-right tabular-nums">{money(Number(l.quantity) * Number(l.unitPrice))}</td>
               </tr>
             ))}
           </tbody>
@@ -431,6 +448,14 @@ export default function DocumentViewPage() {
         </footer>
       </article>
 
+      <div className="no-print mx-auto mt-6 grid max-w-4xl grid-cols-1 items-start gap-6 lg:grid-cols-2">
+        <Attachments parent={{ key: 'documentId', id: doc.id }} canEdit={can(`${mod}.edit`)} />
+        <Card title={t('Historique')}>
+          <RecordHistory entity="document" id={doc.id} />
+        </Card>
+      </div>
+
+      {mailing && <EmailDialog id={doc.id} number={doc.number} kind={mailing} onClose={() => setMailing(null)} />}
       {paying && <PaymentModal doc={doc} remaining={remaining} onClose={() => setPaying(false)} />}
     </>
   );

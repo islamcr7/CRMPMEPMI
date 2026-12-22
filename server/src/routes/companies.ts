@@ -5,6 +5,8 @@ import { prisma } from '../lib/prisma.js';
 import { notFound, optId, optStr, pagination, qs } from '../lib/http.js';
 import { assertAssignable, can, scope, type AuthUser } from '../middleware/auth.js';
 import { relatedIncludes } from '../lib/visibility.js';
+import { audit, auditUpdate } from '../lib/audit.js';
+import { customSchema, mergeCustom } from '../lib/customFields.js';
 
 // Droits contrôlés au montage : requireCrud('companies') (voir index.ts)
 const router = Router();
@@ -24,7 +26,11 @@ const schema = z.object({
   country: optStr(120),
   notes: optStr(5000),
   ownerId: optId,
+  custom: customSchema,
 });
+
+const AUDITED = ['name', 'taxId', 'industry', 'size', 'email', 'phone', 'website', 'address', 'city', 'country', 'notes', 'ownerId'];
+const auditRef = (r: { id: string; name: string }) => ({ id: r.id, label: r.name });
 
 router.get('/', async (req, res) => {
   const { skip, take, page, pageSize } = pagination(req);
@@ -81,11 +87,13 @@ router.get('/:id', async (req, res) => {
 });
 
 router.post('/', async (req, res) => {
-  const data = schema.parse(req.body);
+  const { custom: customPatch, ...data } = schema.parse(req.body);
   assertAssignable(req.user!, data.ownerId);
+  const custom = await mergeCustom('COMPANY', {}, customPatch);
   const company = await prisma.company.create({
-    data: { ...data, ownerId: data.ownerId === undefined ? req.user!.id : data.ownerId },
+    data: { ...data, custom: custom.data, ownerId: data.ownerId === undefined ? req.user!.id : data.ownerId },
   });
+  await audit(req, 'CREATE', 'company', auditRef(company), custom.changes);
   res.status(201).json(company);
 });
 
@@ -97,16 +105,19 @@ async function findScoped(id: string, u: AuthUser) {
 }
 
 router.patch('/:id', async (req, res) => {
-  const data = schema.partial().parse(req.body);
+  const { custom: customPatch, ...data } = schema.partial().parse(req.body);
   assertAssignable(req.user!, data.ownerId);
   const current = await findScoped(String(req.params.id), req.user!);
-  const company = await prisma.company.update({ where: { id: current.id }, data });
+  const custom = await mergeCustom('COMPANY', current.custom, customPatch);
+  const company = await prisma.company.update({ where: { id: current.id }, data: { ...data, custom: custom.data } });
+  await auditUpdate(req, 'company', auditRef(company), current, company, AUDITED, custom.changes);
   res.json(company);
 });
 
 router.delete('/:id', async (req, res) => {
   const company = await findScoped(String(req.params.id), req.user!);
   await prisma.company.delete({ where: { id: company.id } });
+  await audit(req, 'DELETE', 'company', auditRef(company));
   res.status(204).end();
 });
 

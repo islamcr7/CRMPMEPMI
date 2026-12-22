@@ -14,6 +14,7 @@ import { Router, type Request } from 'express';
 import { z } from 'zod';
 import { aiConfigured, config } from '../config.js';
 import { HttpError } from '../lib/http.js';
+import { AI_CALL_HEADER, AI_CALL_TOKEN } from '../lib/internal.js';
 import { prisma } from '../lib/prisma.js';
 import { can, requirePerm, type AuthUser } from '../middleware/auth.js';
 
@@ -43,7 +44,7 @@ function crmApi(req: Request): Api {
   return async (method, path, body) => {
     const res = await fetch(base + path, {
       method,
-      headers: { cookie, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
+      headers: { cookie, [AI_CALL_HEADER]: AI_CALL_TOKEN, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
     const data = res.status === 204 ? {} : await res.json().catch(() => ({}));
@@ -238,6 +239,22 @@ const TOOLS: Tool[] = [
         invoices: d.invoices,
         overdueTasks: (d.activities as Obj).overdue,
         contacts: d.contacts,
+      })),
+  },
+
+  {
+    name: 'get_sales_report',
+    description: 'Rapport de ventes sur une période : chiffre d’affaires facturé HT (avoirs déduits) par commercial, client, produit et mois, opportunités gagnées, prévisions. Par défaut : année en cours.',
+    parameters: obj({ from: { type: 'string', description: 'Début, AAAA-MM-JJ' }, to: { type: 'string', description: 'Fin incluse, AAAA-MM-JJ' } }),
+    perms: ['reports.view'],
+    run: async (a, { api }) =>
+      pass(await api('GET', `/reports${qs({ from: a.from, to: a.to })}`), (r) => ({
+        totals: r.totals,
+        months: r.months,
+        owners: r.owners,
+        customers: (r.customers as Obj[]).slice(0, 10),
+        products: (r.products as Obj[]).slice(0, 10),
+        forecast: r.forecast,
       })),
   },
 

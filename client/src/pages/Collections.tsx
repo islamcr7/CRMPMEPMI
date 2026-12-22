@@ -7,18 +7,22 @@ import { formatDate, fullName, useMoney } from '../lib/format';
 import type { Collections } from '../types';
 import { Badge, Button, Card, EmptyState, ErrorBox, PageHeader, Spinner } from '../components/ui';
 
-import { t, tMaybe } from '../lib/i18n';
+import { EmailDialog, useEmailStatus } from '../components/EmailDialog';
+
+import { getLang, t, tMaybe } from '../lib/i18n';
 const BUCKET_COLORS = ['bg-slate-400', 'bg-amber-400', 'bg-orange-500', 'bg-red-500', 'bg-red-700'];
 
 export default function CollectionsPage() {
   const money = useMoney();
   const qc = useQueryClient();
   const [onlyLate, setOnlyLate] = useState(true);
+  const [mailing, setMailing] = useState<{ id: string; number: string } | null>(null);
+  const emailEnabled = useEmailStatus().data?.enabled ?? false;
   const [notice, setNotice] = useState<string | null>(null);
   const { data, isLoading, error } = useQuery({ queryKey: ['collections'], queryFn: () => api<Collections>('/collections') });
 
   const remind = useMutation({
-    mutationFn: (id: string) => api<{ reminderCount: number; email: { to: string; subject: string; body: string } }>(`/documents/${id}/reminders`, 'POST'),
+    mutationFn: (id: string) => api<{ reminderCount: number; email: { to: string; subject: string; body: string } }>(`/documents/${id}/reminders?lang=${getLang()}`, 'POST'),
     onSuccess: ({ reminderCount, email }) => {
       qc.invalidateQueries();
       setNotice(t('Relance n°{n} enregistrée. Votre messagerie s’ouvre avec l’email prérempli.', { n: reminderCount }) + (email.to ? '' : ' ' + t('(aucune adresse email connue pour ce client)')));
@@ -139,7 +143,7 @@ export default function CollectionsPage() {
                         )}
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <Button size="sm" variant="secondary" onClick={() => remind.mutate(i.id)} loading={remind.isPending && remind.variables === i.id}>
+                        <Button size="sm" variant="secondary" onClick={() => (emailEnabled ? setMailing({ id: i.id, number: i.number }) : remind.mutate(i.id))} loading={remind.isPending && remind.variables === i.id}>
                           <BellRing className="h-3.5 w-3.5" /> {t("Relancer")}
                         </Button>
                       </td>
@@ -151,6 +155,7 @@ export default function CollectionsPage() {
           </div>
         )}
       </Card>
+      {mailing && <EmailDialog {...mailing} kind="reminder" onClose={() => setMailing(null)} />}
     </>
   );
 }

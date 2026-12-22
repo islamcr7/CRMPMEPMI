@@ -4,6 +4,8 @@ import type { ContactStatus } from '@prisma/client';
 import { prisma } from '../lib/prisma.js';
 import { HttpError } from '../lib/http.js';
 import { assertPerm, can, scope } from '../middleware/auth.js';
+import { audit } from '../lib/audit.js';
+import { customColumns } from '../lib/customFields.js';
 
 /* ======================================================================
  * Export CSV — séparateur « ; » + BOM UTF-8 : s'ouvre directement dans Excel (FR)
@@ -25,7 +27,7 @@ function csvCell(v: Cell): string {
 /** Les montants Decimal sont exportés avec une virgule décimale. */
 const money = (v: { toString(): string } | null | undefined) => (v === null || v === undefined ? '' : v.toString().replace('.', ','));
 
-function sendCsv(res: Response, name: string, header: string[], rows: Cell[][]) {
+export function sendCsv(res: Response, name: string, header: string[], rows: Cell[][]) {
   const body = [header, ...rows].map((r) => r.map(csvCell).join(';')).join('\r\n');
   const date = new Date().toISOString().slice(0, 10);
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
@@ -40,32 +42,35 @@ const DOC_STATUS_FR: Record<string, string> = { DRAFT: 'Brouillon', SENT: 'Émis
 exportRouter.get('/contacts', async (req, res) => {
   assertPerm(req.user!, 'contacts.view');
   const rows = await prisma.contact.findMany({ where: scope.contact(req.user!), orderBy: [{ lastName: 'asc' }], include: { company: true, owner: true } });
+  const extra = await customColumns('CONTACT');
   sendCsv(
     res,
     'contacts',
-    ['Prénom', 'Nom', 'Email', 'Téléphone', 'Fonction', 'Entreprise', 'Statut', 'Source', 'Responsable', 'Notes', 'Créé le'],
-    rows.map((c) => [c.firstName, c.lastName, c.email, c.phone, c.position, c.company?.name, STATUS_FR[c.status], c.source, c.owner?.name, c.notes, c.createdAt]),
+    ['Prénom', 'Nom', 'Email', 'Téléphone', 'Fonction', 'Entreprise', 'Statut', 'Source', 'Responsable', 'Notes', 'Créé le', ...extra.headers],
+    rows.map((c) => [c.firstName, c.lastName, c.email, c.phone, c.position, c.company?.name, STATUS_FR[c.status], c.source, c.owner?.name, c.notes, c.createdAt, ...extra.cells(c.custom)]),
   );
 });
 
 exportRouter.get('/companies', async (req, res) => {
   assertPerm(req.user!, 'companies.view');
   const rows = await prisma.company.findMany({ where: scope.company(req.user!), orderBy: { name: 'asc' }, include: { owner: true } });
+  const extra = await customColumns('COMPANY');
   sendCsv(
     res,
     'entreprises',
-    ['Raison sociale', 'Identifiant fiscal', 'Secteur', 'Effectif', 'Email', 'Téléphone', 'Site web', 'Adresse', 'Ville', 'Pays', 'Responsable', 'Notes', 'Créé le'],
-    rows.map((c) => [c.name, c.taxId, c.industry, c.size, c.email, c.phone, c.website, c.address, c.city, c.country, c.owner?.name, c.notes, c.createdAt]),
+    ['Raison sociale', 'Identifiant fiscal', 'Secteur', 'Effectif', 'Email', 'Téléphone', 'Site web', 'Adresse', 'Ville', 'Pays', 'Responsable', 'Notes', 'Créé le', ...extra.headers],
+    rows.map((c) => [c.name, c.taxId, c.industry, c.size, c.email, c.phone, c.website, c.address, c.city, c.country, c.owner?.name, c.notes, c.createdAt, ...extra.cells(c.custom)]),
   );
 });
 
 exportRouter.get('/deals', async (req, res) => {
   assertPerm(req.user!, 'deals.view');
   const rows = await prisma.deal.findMany({ where: scope.deal(req.user!), orderBy: { createdAt: 'desc' }, include: { company: true, contact: true, owner: true } });
+  const extra = await customColumns('DEAL');
   sendCsv(
     res,
     'opportunites',
-    ['Intitulé', 'Entreprise', 'Contact', 'Montant HT', 'Étape', 'Probabilité %', 'Clôture prévue', 'Clôturée le', 'Responsable', 'Créée le'],
+    ['Intitulé', 'Entreprise', 'Contact', 'Montant HT', 'Étape', 'Probabilité %', 'Clôture prévue', 'Clôturée le', 'Responsable', 'Créée le', ...extra.headers],
     rows.map((d) => [
       d.title,
       d.company?.name,
@@ -77,6 +82,7 @@ exportRouter.get('/deals', async (req, res) => {
       d.closedAt,
       d.owner?.name,
       d.createdAt,
+      ...extra.cells(d.custom),
     ]),
   );
 });
@@ -240,6 +246,7 @@ importRouter.post('/companies', async (req, res) => {
     existing.add(norm(name));
     result.created++;
   }
+  if (result.created) await audit(req, 'IMPORT', 'import', { label: 'Entreprises' }, [{ field: 'created', from: null, to: result.created }]);
   res.json(result);
 });
 
@@ -310,6 +317,7 @@ importRouter.post('/contacts', async (req, res) => {
     if (c.email) emails.add(norm(c.email));
     result.created++;
   }
+  if (result.created) await audit(req, 'IMPORT', 'import', { label: 'Contacts' }, [{ field: 'created', from: null, to: result.created }]);
   res.json(result);
 });
 
@@ -347,6 +355,7 @@ importRouter.post('/products', async (req, res) => {
     if (rest.sku) skus.add(norm(rest.sku));
     result.created++;
   }
+  if (result.created) await audit(req, 'IMPORT', 'import', { label: 'Produits' }, [{ field: 'created', from: null, to: result.created }]);
   res.json(result);
 });
 

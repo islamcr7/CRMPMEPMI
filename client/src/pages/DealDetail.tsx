@@ -15,6 +15,10 @@ import { Owner } from '../components/OwnerCell';
 import { useUsers } from '../components/pickers';
 import { confirmDialog, toast } from '../components/feedback';
 
+import { Attachments } from '../components/Attachments';
+import { CustomFieldRows } from '../components/customFields';
+import { RecordHistory } from '../components/History';
+
 import { t } from '../lib/i18n';
 /** Étapes ouvertes du cycle de vente, avec les bonnes pratiques de chacune. */
 const DEAL_PATH: PathStep[] = [
@@ -33,7 +37,7 @@ export default function DealDetailPage() {
   const { user, can } = useAuth();
   const canEdit = can('deals.edit');
   const showActivity = can('activities.view');
-  const [tab, setTab] = useState<'activity' | 'details'>(showActivity ? 'activity' : 'details');
+  const [tab, setTab] = useState<'activity' | 'details' | 'history'>(showActivity ? 'activity' : 'details');
   const { data: d, isLoading, error } = useQuery({ queryKey: ['deal', id], queryFn: () => api<Deal>(`/deals/${id}`) });
   const save = useFieldSaver(`/deals/${id}`, canEdit);
 
@@ -138,6 +142,7 @@ export default function DealDetailPage() {
             tabs={[
               ...(showActivity ? [{ value: 'activity' as const, label: t('Activité'), count: d.activities?.length ?? 0 }] : []),
               { value: 'details', label: t('Détails') },
+              { value: 'history', label: t('Historique') },
             ]}
           />
           {tab === 'activity' && showActivity ? (
@@ -145,6 +150,8 @@ export default function DealDetailPage() {
               {can('activities.create') && <ActivityComposer links={links} />}
               <Timeline activities={d.activities ?? []} />
             </>
+          ) : tab === 'history' ? (
+            <RecordHistory entity="deal" id={d.id} />
           ) : (
             <dl className="grid gap-x-8 px-4 py-2 sm:grid-cols-2">
               <InlineField label={t("Intitulé")} value={d.title} onSave={save('title', (v) => v)} />
@@ -167,6 +174,7 @@ export default function DealDetailPage() {
                 options={[{ value: '', label: t('— Non attribué —') }, ...(users ?? []).filter((u) => u.active).map((u) => ({ value: u.id, label: u.name }))]}
                 onSave={user?.scope === 'OWN' ? undefined : save('ownerId')}
               />
+              <CustomFieldRows entity="DEAL" values={d.custom} save={save} />
               <InlineField label={t("Notes")} type="textarea" value={d.notes} onSave={save('notes')} className="sm:col-span-2" />
               <InlineField label={t("Créée le")} value={formatDate(d.createdAt)} readOnly />
               <InlineField label={t("Dernière modification")} value={formatDate(d.updatedAt, true)} readOnly />
@@ -201,6 +209,7 @@ export default function DealDetailPage() {
           >
             <DocumentRows documents={d.documents ?? []} />
           </Card>
+          <Attachments parent={{ key: 'dealId', id: d.id }} canEdit={canEdit} />
         </div>
       </div>
     </>

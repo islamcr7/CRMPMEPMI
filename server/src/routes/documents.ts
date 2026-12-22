@@ -6,9 +6,15 @@ import { prisma } from '../lib/prisma.js';
 import { HttpError, notFound, optDate, optId, optStr, pagination, qs } from '../lib/http.js';
 import { assertPerm, type AuthUser } from '../middleware/auth.js';
 import { documentWhere } from '../lib/visibility.js';
+import { audit, auditUpdate, type Change } from '../lib/audit.js';
+import { pdfName, renderDocumentPdf, toLang, type PdfDoc } from '../lib/documentPdf.js';
+import { draftMail, type MailKind } from '../lib/documentMail.js';
+import { mailRateLimit, sendMail } from '../lib/mail.js';
 
 /** Module de droits d'un type de document (un avoir relève des factures). */
 const mod = (type: DocumentType) => (type === 'QUOTE' ? 'quotes' : 'invoices');
+
+const auditRef = (d: { id: string; number: string }) => ({ id: d.id, label: d.number });
 
 /** Document visible par l'utilisateur (droits de lecture + portée), sinon 404. */
 async function findVisible(id: string, u: AuthUser) {
@@ -53,6 +59,7 @@ const lineSchema = z.object({
   quantity: z.coerce.number().min(0).max(1e9),
   unitPrice: z.coerce.number().min(-1e12).max(1e12),
   taxRate: z.coerce.number().min(0).max(100),
+  productId: optId,
 });
 
 const baseSchema = z.object({
@@ -83,7 +90,12 @@ function computeTotals(lines: z.infer<typeof lineSchema>[]) {
   return { subtotal, taxTotal, total: round2(subtotal + taxTotal) };
 }
 
-const linesCreate = (lines: z.infer<typeof lineSchema>[]) => lines.map((l, position) => ({ ...l, position }));
+/** Lignes à enregistrer ; un produit supprimé entre-temps est simplement détaché. */
+async function linesCreate(lines: z.infer<typeof lineSchema>[]) {
+  const ids = [...new Set(lines.flatMap((l) => l.productId ?? []))];
+  const known = new Set(ids.length ? (await prisma.product.findMany({ where: { id: { in: ids } }, select: { id: true } })).map((p) => p.id) : []);
+  return lines.map((l, position) => ({ ...l, productId: l.productId && known.has(l.productId) ? l.productId : null, position }));
+}
 
 /** Numéro définitif, séquentiel par type et par année : DEV-2026-0001, FAC-2026-0001, AV-2026-0001. */
 async function nextNumber(tx: Prisma.TransactionClient, type: DocumentType) {
@@ -148,6 +160,7 @@ router.post('/', async (req, res) => {
   assertPerm(req.user!, `${mod(data.type)}.create`);
   const issueDate = data.issueDate ?? new Date();
   const dueDate = data.dueDate === undefined || data.dueDate === null ? await defaultDueDate(data.type, issueDate) : data.dueDate;
+  const lineData = await linesCreate(data.lines);
   const doc = await prisma.$transaction(async (tx) =>
     tx.document.create({
       data: {
@@ -161,11 +174,12 @@ router.post('/', async (req, res) => {
         dueDate,
         ownerId: req.user!.id,
         ...computeTotals(data.lines),
-        lines: { create: linesCreate(data.lines) },
+        lines: { create: lineData },
       },
       include: fullInclude,
     }),
   );
+  await audit(req, 'CREATE', 'document', auditRef(doc));
   res.status(201).json(doc);
 });
 
@@ -193,6 +207,7 @@ router.patch('/:id', async (req, res) => {
     throw new HttpError(409, 'Seule une facture émise peut être marquée payée');
   }
 
+  const lineData = lines && (await linesCreate(lines));
   const doc = await prisma.$transaction(async (tx) => {
     // « Marquer payée » : enregistre un paiement du reste dû pour garder l'historique cohérent
     if (current.type === 'INVOICE' && status === 'PAID') {
@@ -207,9 +222,9 @@ router.patch('/:id', async (req, res) => {
     if (status && status !== 'DRAFT' && status !== 'CANCELLED' && isDraftNumber(current.number)) {
       number = await nextNumber(tx, current.type);
     }
-    if (lines) {
+    if (lineData) {
       await tx.documentLine.deleteMany({ where: { documentId: current.id } });
-      await tx.documentLine.createMany({ data: linesCreate(lines).map((l) => ({ ...l, documentId: current.id })) });
+      await tx.documentLine.createMany({ data: lineData.map((l) => ({ ...l, documentId: current.id })) });
     }
     const update: Prisma.DocumentUncheckedUpdateInput = { ...fields, issueDate: fields.issueDate ?? undefined };
     if (status) update.status = status;
@@ -217,6 +232,7 @@ router.patch('/:id', async (req, res) => {
     if (lines) Object.assign(update, computeTotals(lines));
     return tx.document.update({ where: { id: current.id }, data: update, include: fullInclude });
   });
+  await auditUpdate(req, 'document', auditRef(doc), current, doc, ['status', 'number', 'companyId', 'contactId', 'dealId', 'issueDate', 'dueDate', 'notes', 'total', 'amountPaid']);
   res.json(doc);
 });
 
@@ -229,6 +245,11 @@ const paymentSchema = z.object({
   reference: optStr(120),
   notes: optStr(500),
 });
+
+const paymentChanges = (before: { amountPaid: Prisma.Decimal; status: DocumentStatus }, after: { amountPaid: Prisma.Decimal; status: DocumentStatus }): Change[] => [
+  { field: 'amountPaid', from: Number(before.amountPaid), to: Number(after.amountPaid) },
+  ...(before.status !== after.status ? [{ field: 'status', from: before.status, to: after.status }] : []),
+];
 
 /** Recalcule le montant encaissé et le statut payé / émis. */
 async function syncPaid(tx: Prisma.TransactionClient, documentId: string) {
@@ -266,6 +287,7 @@ router.post('/:id/payments', async (req, res) => {
     });
     return syncPaid(tx, doc.id);
   });
+  await audit(req, 'PAYMENT', 'document', auditRef(doc), paymentChanges(doc, updated));
   res.status(201).json(updated);
 });
 
@@ -279,6 +301,7 @@ router.delete('/:id/payments/:paymentId', async (req, res) => {
     await tx.payment.delete({ where: { id: payment.id } });
     return syncPaid(tx, payment.documentId);
   });
+  await audit(req, 'PAYMENT_DELETE', 'document', auditRef(updated), paymentChanges(payment.document, updated));
   res.json(updated);
 });
 
@@ -312,67 +335,135 @@ router.post('/:id/credit-note', async (req, res) => {
         taxTotal: invoice.taxTotal,
         total: invoice.total,
         lines: {
-          create: invoice.lines.map(({ description, quantity, unitPrice, taxRate, position }) => ({ description, quantity, unitPrice, taxRate, position })),
+          create: invoice.lines.map(({ description, quantity, unitPrice, taxRate, productId, position }) => ({ description, quantity, unitPrice, taxRate, productId, position })),
         },
       },
       include: fullInclude,
     });
   });
+  await audit(req, 'CREDIT', 'document', auditRef(invoice), [{ field: 'status', from: invoice.status, to: 'CANCELLED' }, { field: 'creditNote', from: null, to: creditNote.number }]);
+  await audit(req, 'CREATE', 'document', auditRef(creditNote));
   res.status(201).json(creditNote);
 });
 
-/* ---------------- Relances ---------------- */
+/* ---------------- PDF, envoi par email et relances ---------------- */
 
-/** Enregistre une relance (compteur + activité dans l'historique) et renvoie un brouillon d'email. */
-router.post('/:id/reminders', async (req, res) => {
-  assertPerm(req.user!, 'invoices.payments');
-  await findVisible(String(req.params.id), req.user!);
-  const invoice = await prisma.document.findUnique({ where: { id: String(req.params.id) }, include: { company: true, contact: true } });
-  if (!invoice) throw notFound('Facture');
-  if (invoice.type !== 'INVOICE' || invoice.status !== 'SENT') throw new HttpError(409, 'Seule une facture émise non soldée peut être relancée');
-  const org = await prisma.organization.findUnique({ where: { id: 'default' } });
+/** Document complet et organisation, pour le PDF et les emails. */
+async function loadForOutput(id: string, u: AuthUser) {
+  const doc = await prisma.document.findFirst({
+    where: { id, ...documentWhere(u) },
+    include: { company: true, contact: true, lines: true, source: { select: { number: true } } },
+  });
+  if (!doc) throw notFound('Document');
+  const org = await prisma.organization.upsert({ where: { id: 'default' }, create: {}, update: {} });
+  return { doc, org };
+}
 
-  const n = invoice.reminderCount + 1;
-  const remaining = round2(Number(invoice.total) - Number(invoice.amountPaid));
-  const fmt = (v: number) =>
-    new Intl.NumberFormat('fr-FR', { style: 'currency', currency: org?.currency ?? 'EUR' }).format(v);
-  const due = invoice.dueDate ? invoice.dueDate.toLocaleDateString('fr-FR') : '—';
-  const greeting = invoice.contact ? `Bonjour ${invoice.contact.firstName} ${invoice.contact.lastName},` : 'Bonjour,';
-  const subject = `${n > 1 ? `Relance n°${n} – ` : 'Rappel – '}facture ${invoice.number} en attente de règlement`;
-  const body = [
-    greeting,
-    '',
-    n > 1
-      ? `Malgré notre précédent rappel, nous constatons que la facture ${invoice.number} du ${invoice.issueDate.toLocaleDateString('fr-FR')}, échue le ${due}, reste impayée.`
-      : `Sauf erreur de notre part, la facture ${invoice.number} du ${invoice.issueDate.toLocaleDateString('fr-FR')}, échue le ${due}, n’a pas encore été réglée.`,
-    `Montant restant dû : ${fmt(remaining)}.`,
-    '',
-    'Nous vous remercions de bien vouloir procéder à son règlement dans les meilleurs délais. Si le paiement a été effectué entre-temps, merci de ne pas tenir compte de ce message.',
-    ...(org?.bankDetails ? ['', `Coordonnées bancaires : ${org.bankDetails}`] : []),
-    '',
-    'Cordialement,',
-    req.user!.name,
-    org?.name ?? '',
-  ].join('\n');
+router.get('/:id/pdf', async (req, res) => {
+  const lang = toLang(req.query.lang);
+  const { doc, org } = await loadForOutput(String(req.params.id), req.user!);
+  const pdf = await renderDocumentPdf(doc, org, lang);
+  res.attachment(pdfName(doc, lang));
+  res.type('application/pdf');
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.end(pdf);
+});
 
+const REMINDER_ONLY = 'Seule une facture émise non soldée peut être relancée';
+/** Droits et état requis pour envoyer (send) ou relancer (reminder). */
+function assertSendable(u: AuthUser, doc: { type: DocumentType; status: DocumentStatus }, kind: MailKind) {
+  if (kind === 'reminder') {
+    assertPerm(u, 'invoices.payments');
+    if (doc.type !== 'INVOICE' || doc.status !== 'SENT') throw new HttpError(409, REMINDER_ONLY);
+    return;
+  }
+  assertPerm(u, `${mod(doc.type)}.edit`);
+  if (doc.type === 'INVOICE' && doc.status === 'DRAFT') throw new HttpError(409, 'Émettez la facture avant de l’envoyer');
+  if (doc.status === 'CANCELLED') throw new HttpError(409, 'Un document annulé ne peut pas être envoyé');
+}
+
+/** Trace l'email dans l'historique du client (et le compteur de relances). */
+async function recordEmail(u: AuthUser, doc: PdfDoc, kind: MailKind, subject: string, description: string | null) {
   await prisma.$transaction([
-    prisma.document.update({ where: { id: invoice.id }, data: { reminderCount: n, lastReminderAt: new Date() } }),
+    ...(kind === 'reminder' ? [prisma.document.update({ where: { id: doc.id }, data: { reminderCount: { increment: 1 }, lastReminderAt: new Date() } })] : []),
+    // Un devis envoyé au client n'est plus un brouillon
+    ...(kind === 'send' && doc.type === 'QUOTE' && doc.status === 'DRAFT' ? [prisma.document.update({ where: { id: doc.id }, data: { status: 'SENT' } })] : []),
     prisma.activity.create({
       data: {
         type: 'EMAIL',
-        subject: `Relance n°${n} – facture ${invoice.number} (${fmt(remaining)})`,
+        subject: subject.slice(0, 200),
+        description,
         done: true,
         completedAt: new Date(),
-        companyId: invoice.companyId,
-        contactId: invoice.contactId,
-        dealId: invoice.dealId,
-        assigneeId: req.user!.id,
-        createdById: req.user!.id,
+        companyId: doc.companyId,
+        contactId: doc.contactId,
+        dealId: doc.dealId,
+        assigneeId: u.id,
+        createdById: u.id,
       },
     }),
   ]);
+}
 
-  res.json({ reminderCount: n, email: { to: invoice.contact?.email ?? invoice.company.email ?? '', subject, body } });
+const kindOf = (v: unknown): MailKind => (v === 'reminder' ? 'reminder' : 'send');
+
+/** Email proposé (destinataire, objet, message), à relire avant l'envoi. */
+router.get('/:id/email', async (req, res) => {
+  const kind = kindOf(req.query.kind);
+  const { doc, org } = await loadForOutput(String(req.params.id), req.user!);
+  assertSendable(req.user!, doc, kind);
+  const lang = toLang(req.query.lang);
+  res.json({ ...draftMail(kind, doc, org, req.user!, lang), attachment: pdfName(doc, lang) });
+});
+
+const address = z.string().trim().email('Adresse email invalide').max(200);
+const emailSchema = z.object({
+  kind: z.enum(['send', 'reminder']),
+  lang: z.enum(['fr', 'en']).optional(),
+  to: z.array(address).min(1, 'Destinataire requis').max(5),
+  cc: z.array(address).max(5).optional(),
+  subject: z.string().trim().min(1, 'Objet requis').max(200).transform((s) => s.replace(/[\r\n]+/g, ' ')),
+  body: z.string().trim().min(1, 'Message requis').max(10_000),
+});
+
+/** Envoie le document en PDF. Rien n'est enregistré si l'envoi échoue. */
+router.post('/:id/email', async (req, res) => {
+  const data = emailSchema.parse(req.body);
+  const u = req.user!;
+  const { doc, org } = await loadForOutput(String(req.params.id), u);
+  assertSendable(u, doc, data.kind);
+  const lang = toLang(data.lang);
+  const content = await renderDocumentPdf(doc, org, lang);
+  mailRateLimit(u.id);
+  await sendMail({
+    fromName: org.name,
+    // Les comptes de démonstration n'ont pas de vraie boîte aux lettres
+    replyTo: /\.(local|test)$/i.test(u.email) ? undefined : u.email,
+    to: data.to,
+    cc: data.cc,
+    subject: data.subject,
+    text: data.body,
+    attachments: [{ filename: pdfName(doc, lang), content, contentType: 'application/pdf' }],
+  });
+  const recipients = [...data.to, ...(data.cc ?? [])].join(', ');
+  await recordEmail(u, doc, data.kind, data.subject, `À : ${recipients}\n\n${data.body}`.slice(0, 5000));
+  await audit(req, data.kind === 'reminder' ? 'REMIND' : 'EMAIL', 'document', auditRef(doc), [
+    { field: 'recipients', from: null, to: recipients },
+    ...(data.kind === 'send' && doc.type === 'QUOTE' && doc.status === 'DRAFT' ? [{ field: 'status', from: 'DRAFT', to: 'SENT' }] : []),
+  ]);
+  res.json(await prisma.document.findUniqueOrThrow({ where: { id: doc.id }, include: fullInclude }));
+});
+
+/** Sans serveur d'envoi : enregistre la relance et renvoie un email à ouvrir dans la messagerie de l'utilisateur. */
+router.post('/:id/reminders', async (req, res) => {
+  const u = req.user!;
+  const { doc, org } = await loadForOutput(String(req.params.id), u);
+  assertSendable(u, doc, 'reminder');
+  const email = draftMail('reminder', doc, org, u, toLang(req.query.lang));
+  const n = doc.reminderCount + 1;
+  await recordEmail(u, doc, 'reminder', `Relance n°${n} – facture ${doc.number}`, null);
+  await audit(req, 'REMIND', 'document', auditRef(doc));
+  res.json({ reminderCount: n, email });
 });
 
 /** Transforme un devis en facture (brouillon) et marque le devis comme accepté. */
@@ -387,6 +478,7 @@ router.post('/:id/convert', async (req, res) => {
 
   const issueDate = new Date();
   const dueDate = await defaultDueDate('INVOICE', issueDate);
+  const deal = quote.dealId ? await prisma.deal.findUnique({ where: { id: quote.dealId } }) : null;
   const invoice = await prisma.$transaction(async (tx) => {
     await tx.document.update({ where: { id: quote.id }, data: { status: 'ACCEPTED' } });
     if (quote.dealId) {
@@ -411,11 +503,12 @@ router.post('/:id/convert', async (req, res) => {
         taxTotal: quote.taxTotal,
         total: quote.total,
         lines: {
-          create: quote.lines.map(({ description, quantity, unitPrice, taxRate, position }) => ({
+          create: quote.lines.map(({ description, quantity, unitPrice, taxRate, productId, position }) => ({
             description,
             quantity,
             unitPrice,
             taxRate,
+            productId,
             position,
           })),
         },
@@ -423,6 +516,11 @@ router.post('/:id/convert', async (req, res) => {
       include: fullInclude,
     });
   });
+  await audit(req, 'CONVERT', 'document', auditRef(quote), quote.status !== 'ACCEPTED' ? [{ field: 'status', from: quote.status, to: 'ACCEPTED' }] : []);
+  await audit(req, 'CREATE', 'document', auditRef(invoice));
+  if (deal && deal.stage !== 'WON' && deal.stage !== 'LOST') {
+    await audit(req, 'UPDATE', 'deal', { id: deal.id, label: deal.title }, [{ field: 'stage', from: deal.stage, to: 'WON' }]);
+  }
   res.status(201).json(invoice);
 });
 
@@ -431,6 +529,7 @@ router.delete('/:id', async (req, res) => {
   assertPerm(req.user!, `${mod(doc.type)}.delete`);
   if (doc.status !== 'DRAFT') throw new HttpError(409, 'Seuls les brouillons peuvent être supprimés. Utilisez « Annuler ».');
   await prisma.document.delete({ where: { id: doc.id } });
+  await audit(req, 'DELETE', 'document', auditRef(doc));
   res.status(204).end();
 });
 

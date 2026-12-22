@@ -11,7 +11,7 @@ import { Card, ErrorBox, PageHeader, Skeleton } from '../components/ui';
 import { ActivityList } from '../components/ActivityList';
 import { GlobalSearch } from '../components/GlobalSearch';
 import { GettingStarted } from '../components/GettingStarted';
-import { GroupedBarChart, HorizontalBars, Legend, Segmented, ViewToggle, type Series } from '../components/charts';
+import { GroupedBarChart, HorizontalBars, Legend, Segmented, ViewToggle, type Series, Progress } from '../components/charts';
 
 import { locale, t } from '../lib/i18n';
 // Noms de mois dans la langue de l'interface (clé « AAAA-MM »)
@@ -132,6 +132,16 @@ export default function DashboardPage() {
     <>
       {header}
       <GettingStarted setup={data.setup} />
+
+      {data.target && (
+        <div className="mb-6 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2 text-sm">
+            <span className="font-semibold text-slate-800">{t('Mon objectif du mois')}</span>
+            <span className="tabular-nums text-slate-600">{t('{a} sur {b}', { a: money(data.target.achieved, true), b: money(data.target.goal, true) })}</span>
+          </div>
+          <Progress achieved={data.target.achieved} goal={data.target.goal} label={t('Mon objectif du mois')} />
+        </div>
+      )}
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Kpi label={t("Pipeline en cours")} value={money(data.pipeline.value, true)} sub={t('{n} opportunités · pondéré {amount}', { n: data.pipeline.openCount, amount: money(data.pipeline.weighted, true) })} icon={Target} to="/pipeline" />

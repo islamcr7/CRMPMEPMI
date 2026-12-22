@@ -23,6 +23,10 @@ import collectionRoutes from './routes/collections.js';
 import counterRoutes from './routes/counters.js';
 import roleRoutes from './routes/roles.js';
 import agentRoutes from './routes/agent.js';
+import reportRoutes from './routes/reports.js';
+import customFieldRoutes from './routes/customFields.js';
+import attachmentRoutes from './routes/attachments.js';
+import auditRoutes from './routes/audit.js';
 import { exportRouter, importRouter } from './routes/csv.js';
 
 const app = express();
@@ -53,6 +57,10 @@ app.use('/api/export', requireAuth, requirePerm('data.export'), exportRouter);
 app.use('/api/import', requireAuth, requirePerm('data.import'), importRouter);
 app.use('/api/roles', requireAuth, roleRoutes);
 app.use('/api/agent', requireAuth, agentRoutes);
+app.use('/api/reports', requireAuth, reportRoutes);
+app.use('/api/custom-fields', requireAuth, customFieldRoutes);
+app.use('/api/attachments', requireAuth, attachmentRoutes);
+app.use('/api/audit', requireAuth, auditRoutes);
 
 app.use('/api', (_req, res) => {
   res.status(404).json({ error: 'Route inconnue' });

@@ -16,6 +16,10 @@ import { ActivityComposer, InlineField, RecordHeader, Tabs, Timeline, useFieldSa
 import { Owner } from '../components/OwnerCell';
 import { useUsers } from '../components/pickers';
 
+import { Attachments } from '../components/Attachments';
+import { CustomFieldRows } from '../components/customFields';
+import { RecordHistory } from '../components/History';
+
 import { t } from '../lib/i18n';
 export default function CompanyDetailPage() {
   const { id } = useParams();
@@ -26,7 +30,7 @@ export default function CompanyDetailPage() {
   const { user, can } = useAuth();
   const canEdit = can('companies.edit');
   const showActivity = can('activities.view');
-  const [tab, setTab] = useState<'activity' | 'details'>(showActivity ? 'activity' : 'details');
+  const [tab, setTab] = useState<'activity' | 'details' | 'history'>(showActivity ? 'activity' : 'details');
   const [modal, setModal] = useState<'contact' | 'deal' | null>(null);
   const save = useFieldSaver(`/companies/${id}`, canEdit);
 
@@ -131,6 +135,7 @@ export default function CompanyDetailPage() {
             tabs={[
               ...(showActivity ? [{ value: 'activity' as const, label: t('Activité'), count: c.activities?.length ?? 0 }] : []),
               { value: 'details', label: t('Détails') },
+              { value: 'history', label: t('Historique') },
             ]}
           />
           {tab === 'activity' && showActivity ? (
@@ -138,6 +143,8 @@ export default function CompanyDetailPage() {
               {can('activities.create') && <ActivityComposer links={{ companyId: c.id }} />}
               <Timeline activities={c.activities ?? []} />
             </>
+          ) : tab === 'history' ? (
+            <RecordHistory entity="company" id={c.id} />
           ) : (
             <dl className="grid gap-x-8 px-4 py-2 sm:grid-cols-2">
               <InlineField label={t("Raison sociale")} value={c.name} onSave={save('name', (v) => v)} />
@@ -165,6 +172,7 @@ export default function CompanyDetailPage() {
               <InlineField label={t("Adresse")} value={c.address} onSave={save('address')} className="sm:col-span-2" />
               <InlineField label={t("Ville")} value={c.city} onSave={save('city')} />
               <InlineField label={t("Pays")} value={c.country} onSave={save('country')} />
+              <CustomFieldRows entity="COMPANY" values={c.custom} save={save} />
               <InlineField label={t("Notes")} type="textarea" value={c.notes} onSave={save('notes')} className="sm:col-span-2" />
               <InlineField label={t("Créée le")} value={formatDate(c.createdAt)} readOnly />
             </dl>
@@ -201,6 +209,7 @@ export default function CompanyDetailPage() {
             <DocumentRows documents={c.documents ?? []} />
           </Card>
           )}
+          <Attachments parent={{ key: 'companyId', id: c.id }} canEdit={canEdit} />
         </div>
       </div>
 

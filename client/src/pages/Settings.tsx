@@ -3,7 +3,9 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../lib/api';
 import { useSettings } from '../lib/format';
 import type { Organization } from '../types';
-import { Button, Card, ErrorBox, Input, PageHeader, Select, Spinner, Textarea } from '../components/ui';
+import { useEmailStatus } from '../components/EmailDialog';
+import { toast } from '../components/feedback';
+import { Badge, Button, Card, ErrorBox, Input, PageHeader, Select, Spinner, Textarea } from '../components/ui';
 
 import { t } from '../lib/i18n';
 const CURRENCIES = [
@@ -18,6 +20,34 @@ const CURRENCIES = [
   ['USD', t('Dollar US')],
   ['GBP', t('Livre sterling')],
 ];
+
+function EmailCard() {
+  const { data } = useEmailStatus();
+  const test = useMutation({
+    mutationFn: () => api<{ to: string }>('/settings/email/test', 'POST'),
+    onSuccess: ({ to }) => toast.success(t('Email de test envoyé à {to}', { to })),
+    onError: (e) => toast.error(e.message),
+  });
+  if (!data) return null;
+  return (
+    <Card title={t('Envoi d’emails')} className="lg:col-span-2" actions={<Badge tone={data.enabled ? 'green' : 'slate'}>{data.enabled ? t('Configuré') : t('Non configuré')}</Badge>}>
+      <div className="flex flex-wrap items-center justify-between gap-3 p-4 text-sm text-slate-600">
+        {data.enabled ? (
+          <>
+            <p>
+              {t('Les devis, factures et relances partent de')} <span className="font-medium text-slate-900">{data.from}</span>.
+            </p>
+            <Button type="button" variant="secondary" onClick={() => test.mutate()} loading={test.isPending}>
+              {t('M’envoyer un email de test')}
+            </Button>
+          </>
+        ) : (
+          <p>{t('Renseignez SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS et SMTP_FROM dans la configuration du serveur, puis redémarrez-le. En attendant, les relances s’ouvrent dans votre messagerie.')}</p>
+        )}
+      </div>
+    </Card>
+  );
+}
 
 type Form = Record<keyof Organization, string>;
 
@@ -112,6 +142,7 @@ export default function SettingsPage() {
             <Textarea label={t("Mentions de pied de page")} value={f.documentFooter} onChange={set('documentFooter')} className="sm:col-span-2" />
           </div>
         </Card>
+        <EmailCard />
       </div>
     </form>
   );

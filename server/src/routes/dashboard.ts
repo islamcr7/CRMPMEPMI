@@ -123,6 +123,11 @@ router.get('/', async (req, res) => {
     team: usersCount > 1,
   };
 
+  // Objectif personnel du mois (opportunités gagnées, HT)
+  const goal = await prisma.salesTarget.findUnique({ where: { userId_month: { userId, month: monthKey(now) } } });
+  const mine = goal && (await prisma.deal.aggregate({ where: { ownerId: userId, stage: 'WON', closedAt: { gte: monthStart } }, _sum: { amount: true } }));
+  const target = goal && mine ? { goal: Number(goal.amount), achieved: Number(mine._sum.amount ?? 0) } : null;
+
   const won = stages.find((s) => s.stage === 'WON')!;
   const lost = stages.find((s) => s.stage === 'LOST')!;
   const winRate = won.count + lost.count > 0 ? Math.round((won.count / (won.count + lost.count)) * 100) : null;
@@ -130,6 +135,7 @@ router.get('/', async (req, res) => {
   res.json({
     contacts: { total: contactsTotal, newThisMonth: contactsNew },
     companiesTotal,
+    target,
     setup,
     pipeline: { openCount: openDeals.length, value: pipelineValue, weighted: Math.round(weightedValue), winRate },
     stages,

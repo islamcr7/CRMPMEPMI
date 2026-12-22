@@ -18,6 +18,8 @@ interface LineState {
   quantity: string;
   unitPrice: string;
   taxRate: string;
+  /** Produit du catalogue à l'origine de la ligne (rapports par produit) */
+  productId?: string | null;
 }
 
 let lineKey = 0;
@@ -66,7 +68,7 @@ export default function DocumentEditorPage() {
       setIssueDate(toDateInput(d.issueDate));
       setDueDate(toDateInput(d.dueDate));
       setNotes(d.notes ?? '');
-      setLines(d.lines.map((l) => ({ key: lineKey++, description: l.description, quantity: String(Number(l.quantity)), unitPrice: String(Number(l.unitPrice)), taxRate: String(Number(l.taxRate)) })));
+      setLines(d.lines.map((l) => ({ key: lineKey++, description: l.description, quantity: String(Number(l.quantity)), unitPrice: String(Number(l.unitPrice)), taxRate: String(Number(l.taxRate)), productId: l.productId })));
       setInitialized(true);
       return;
     }
@@ -120,11 +122,12 @@ export default function DocumentEditorPage() {
       issueDate: issueDate || null,
       dueDate: dueDate || null,
       notes,
-      lines: lines.map(({ description, quantity, unitPrice, taxRate }) => ({
+      lines: lines.map(({ description, quantity, unitPrice, taxRate, productId }) => ({
         description,
         quantity: Number(quantity) || 0,
         unitPrice: Number(unitPrice) || 0,
         taxRate: Number(taxRate) || 0,
+        productId: productId ?? null,
       })),
     });
   };
@@ -236,7 +239,7 @@ export default function DocumentEditorPage() {
             <ProductPicker
               onPick={(p) =>
                 setLines((ls) => {
-                  const line = { key: lineKey++, description: p.unit ? `${p.name} (${p.unit})` : p.name, quantity: '1', unitPrice: String(Number(p.unitPrice)), taxRate: String(Number(p.taxRate)) };
+                  const line = { key: lineKey++, description: p.unit ? `${p.name} (${p.unit})` : p.name, quantity: '1', unitPrice: String(Number(p.unitPrice)), taxRate: String(Number(p.taxRate)), productId: p.id };
                   // Remplace la dernière ligne si elle est encore vide
                   const last = ls[ls.length - 1];
                   return last && !last.description.trim() && !last.unitPrice ? [...ls.slice(0, -1), line] : [...ls, line];

@@ -90,10 +90,12 @@ model User {
   companies          Company[]
   contacts           Contact[]
   deals              Deal[]
-  assignedActivities Activity[] @relation("ActivityAssignee")
-  createdActivities  Activity[] @relation("ActivityCreator")
+  assignedActivities Activity[]    @relation("ActivityAssignee")
+  createdActivities  Activity[]    @relation("ActivityCreator")
   documents          Document[]
   payments           Payment[]
+  targets            SalesTarget[]
+  attachments        Attachment[]
 }
 
 /// Profil de l'entreprise utilisatrice (en-tete des devis/factures). Une seule ligne, id = "default".
@@ -134,10 +136,13 @@ model Company {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  contacts   Contact[]
-  deals      Deal[]
-  activities Activity[]
-  documents  Document[]
+  contacts    Contact[]
+  deals       Deal[]
+  activities  Activity[]
+  documents   Document[]
+  /// Valeurs des champs personnalisés : { idDuChamp: valeur }
+  custom      Json         @default("{}")
+  attachments Attachment[]
 
   @@index([name])
 }
@@ -159,9 +164,12 @@ model Contact {
   createdAt DateTime      @default(now())
   updatedAt DateTime      @updatedAt
 
-  deals      Deal[]
-  activities Activity[]
-  documents  Document[]
+  deals       Deal[]
+  activities  Activity[]
+  documents   Document[]
+  /// Valeurs des champs personnalisés : { idDuChamp: valeur }
+  custom      Json         @default("{}")
+  attachments Attachment[]
 
   @@index([lastName])
   @@index([companyId])
@@ -185,8 +193,11 @@ model Deal {
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
 
-  activities Activity[]
-  documents  Document[]
+  activities  Activity[]
+  documents   Document[]
+  /// Valeurs des champs personnalisés : { idDuChamp: valeur }
+  custom      Json         @default("{}")
+  attachments Attachment[]
 
   @@index([stage])
 }
@@ -217,37 +228,38 @@ model Activity {
 }
 
 model Document {
-  id        String         @id @default(cuid())
-  type      DocumentType
-  number    String         @unique
-  status    DocumentStatus @default(DRAFT)
-  issueDate DateTime       @default(now())
-  dueDate   DateTime?
-  notes     String?
-  subtotal  Decimal        @default(0) @db.Decimal(14, 2)
-  taxTotal  Decimal        @default(0) @db.Decimal(14, 2)
-  total     Decimal        @default(0) @db.Decimal(14, 2)
-  companyId String
-  company   Company        @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  contactId String?
-  contact   Contact?       @relation(fields: [contactId], references: [id], onDelete: SetNull)
-  dealId    String?
-  deal      Deal?          @relation(fields: [dealId], references: [id], onDelete: SetNull)
+  id             String         @id @default(cuid())
+  type           DocumentType
+  number         String         @unique
+  status         DocumentStatus @default(DRAFT)
+  issueDate      DateTime       @default(now())
+  dueDate        DateTime?
+  notes          String?
+  subtotal       Decimal        @default(0) @db.Decimal(14, 2)
+  taxTotal       Decimal        @default(0) @db.Decimal(14, 2)
+  total          Decimal        @default(0) @db.Decimal(14, 2)
+  companyId      String
+  company        Company        @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  contactId      String?
+  contact        Contact?       @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  dealId         String?
+  deal           Deal?          @relation(fields: [dealId], references: [id], onDelete: SetNull)
   /// Devis d'origine lorsqu'une facture est generee a partir d'un devis
-  sourceId  String?
-  source    Document?      @relation("DocumentSource", fields: [sourceId], references: [id], onDelete: SetNull)
-  derived   Document[]     @relation("DocumentSource")
+  sourceId       String?
+  source         Document?      @relation("DocumentSource", fields: [sourceId], references: [id], onDelete: SetNull)
+  derived        Document[]     @relation("DocumentSource")
   /// Somme des paiements enregistrés (factures uniquement)
-  amountPaid     Decimal   @default(0) @db.Decimal(14, 2)
-  reminderCount  Int       @default(0)
+  amountPaid     Decimal        @default(0) @db.Decimal(14, 2)
+  reminderCount  Int            @default(0)
   lastReminderAt DateTime?
-  ownerId   String?
-  owner     User?          @relation(fields: [ownerId], references: [id], onDelete: SetNull)
-  createdAt DateTime       @default(now())
-  updatedAt DateTime       @updatedAt
+  ownerId        String?
+  owner          User?          @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
 
-  lines    DocumentLine[]
-  payments Payment[]
+  lines       DocumentLine[]
+  payments    Payment[]
+  attachments Attachment[]
 
   @@index([type, status])
 }
@@ -271,16 +283,17 @@ model Payment {
 
 /// Catalogue de produits et prestations, réutilisables dans les devis/factures
 model Product {
-  id          String   @id @default(cuid())
+  id          String         @id @default(cuid())
   name        String
-  sku         String?  @unique
+  sku         String?        @unique
   description String?
   unit        String?
-  unitPrice   Decimal  @db.Decimal(14, 2)
-  taxRate     Decimal  @db.Decimal(5, 2)
-  active      Boolean  @default(true)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  unitPrice   Decimal        @db.Decimal(14, 2)
+  taxRate     Decimal        @db.Decimal(5, 2)
+  active      Boolean        @default(true)
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+  lines       DocumentLine[]
 
   @@index([name])
 }
@@ -294,10 +307,101 @@ model DocumentLine {
   quantity    Decimal  @db.Decimal(12, 2)
   unitPrice   Decimal  @db.Decimal(14, 2)
   taxRate     Decimal  @db.Decimal(5, 2)
+  /// Produit du catalogue à l'origine de la ligne (statistiques de vente)
+  productId   String?
+  product     Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+
+  @@index([documentId])
+  @@index([productId])
 }
 
 /// Compteurs de numerotation (DEV-2026, FAC-2026, ...)
 model Counter {
   key   String @id
   value Int
+}
+
+/// Objectif mensuel d'un commercial, mesuré sur les opportunités gagnées (HT)
+model SalesTarget {
+  id     String  @id @default(cuid())
+  userId String
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Mois au format AAAA-MM
+  month  String
+  amount Decimal @db.Decimal(14, 2)
+
+  @@unique([userId, month])
+  @@index([month])
+}
+
+enum CustomEntity {
+  COMPANY
+  CONTACT
+  DEAL
+}
+
+enum CustomFieldType {
+  TEXT
+  NUMBER
+  DATE
+  SELECT
+  CHECKBOX
+}
+
+/// Champ ajouté par l'entreprise aux fiches
+model CustomField {
+  id        String          @id @default(cuid())
+  entity    CustomEntity
+  label     String
+  type      CustomFieldType @default(TEXT)
+  options   String[]
+  position  Int             @default(0)
+  createdAt DateTime        @default(now())
+
+  @@unique([entity, label])
+}
+
+/// Pièce jointe, stockée en base (l'hébergement gratuit n'a pas de disque persistant)
+model Attachment {
+  id           String    @id @default(cuid())
+  name         String
+  mime         String
+  size         Int
+  data         Bytes
+  companyId    String?
+  company      Company?  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  contactId    String?
+  contact      Contact?  @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  dealId       String?
+  deal         Deal?     @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  documentId   String?
+  document     Document? @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  uploadedById String?
+  uploadedBy   User?     @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+  createdAt    DateTime  @default(now())
+
+  @@index([companyId])
+  @@index([contactId])
+  @@index([dealId])
+  @@index([documentId])
+}
+
+/// Journal d'audit : ajout seul. Pas de clé étrangère, pour survivre aux suppressions.
+model AuditLog {
+  id       String   @id @default(cuid())
+  at       DateTime @default(now())
+  userId   String?
+  userName String
+  /// L'action a été confirmée dans l'assistant IA
+  viaAi    Boolean  @default(false)
+  action   String
+  entity   String
+  entityId String?
+  label    String
+  /// [{ field, label?, from, to }]
+  changes  Json     @default("[]")
+
+  @@index([at])
+  @@index([entity, entityId, at])
+  @@index([userId, at])
 }

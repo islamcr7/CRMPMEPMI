@@ -4,6 +4,7 @@ import type { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma.js';
 import { notFound, optDate, optId, optStr, qs } from '../lib/http.js';
 import { scope, type AuthUser } from '../middleware/auth.js';
+import { audit, auditUpdate } from '../lib/audit.js';
 
 const router = Router();
 
@@ -27,6 +28,9 @@ const schema = z.object({
   dealId: optId,
   assigneeId: optId,
 });
+
+const AUDITED = ['type', 'subject', 'description', 'dueDate', 'done', 'companyId', 'contactId', 'dealId', 'assigneeId'];
+const auditRef = (a: { id: string; subject: string }) => ({ id: a.id, label: a.subject });
 
 function startOfDay(d = new Date()) {
   const x = new Date(d);
@@ -86,6 +90,7 @@ router.post('/', async (req, res) => {
     },
     include,
   });
+  await audit(req, 'CREATE', 'activity', auditRef(activity));
   res.status(201).json(activity);
 });
 
@@ -100,12 +105,14 @@ router.patch('/:id', async (req, res) => {
     },
     include,
   });
+  await auditUpdate(req, 'activity', auditRef(activity), current, activity, AUDITED);
   res.json(activity);
 });
 
 router.delete('/:id', async (req, res) => {
   const activity = await findScoped(String(req.params.id), req.user!);
   await prisma.activity.delete({ where: { id: activity.id } });
+  await audit(req, 'DELETE', 'activity', auditRef(activity));
   res.status(204).end();
 });
 

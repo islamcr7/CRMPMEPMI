@@ -80,6 +80,7 @@ export interface Company {
   deals?: Deal[];
   activities?: Activity[];
   documents?: DocumentSummary[];
+  custom?: CustomValues;
 }
 
 export interface Contact {
@@ -100,6 +101,7 @@ export interface Contact {
   deals?: Deal[];
   activities?: Activity[];
   documents?: DocumentSummary[];
+  custom?: CustomValues;
 }
 
 export interface Deal {
@@ -121,6 +123,7 @@ export interface Deal {
   updatedAt: string;
   activities?: Activity[];
   documents?: DocumentSummary[];
+  custom?: CustomValues;
 }
 
 export interface Activity {
@@ -148,6 +151,7 @@ export interface DocumentLine {
   quantity: Money;
   unitPrice: Money;
   taxRate: Money;
+  productId?: string | null;
 }
 
 export interface DocumentSummary {
@@ -243,6 +247,8 @@ export interface Organization {
 export interface Dashboard {
   contacts: { total: number; newThisMonth: number };
   companiesTotal: number;
+  /** Objectif du mois de l'utilisateur, s'il en a un */
+  target: { goal: number; achieved: number } | null;
   setup: { orgConfigured: boolean; contacts: boolean; deals: boolean; products: boolean; quotes: boolean; team: boolean };
   pipeline: { openCount: number; value: number; weighted: number; winRate: number | null };
   stages: { stage: DealStage; count: number; amount: number }[];
@@ -250,4 +256,71 @@ export interface Dashboard {
   wonThisMonth: number;
   activities: { overdue: number; myTasks: Activity[]; recent: Activity[] };
   invoices: { unpaidCount: number; unpaidTotal: number; overdueCount: number; overdueTotal: number; paidThisYear: number };
+}
+
+export type CustomEntity = 'COMPANY' | 'CONTACT' | 'DEAL';
+export type CustomFieldType = 'TEXT' | 'NUMBER' | 'DATE' | 'SELECT' | 'CHECKBOX';
+export type CustomValue = string | number | boolean | null;
+/** Valeurs des champs personnalisés, par identifiant de champ */
+export type CustomValues = Record<string, CustomValue>;
+
+export interface CustomField {
+  id: string;
+  entity: CustomEntity;
+  label: string;
+  type: CustomFieldType;
+  options: string[];
+  position: number;
+}
+
+export interface Attachment {
+  id: string;
+  name: string;
+  mime: string;
+  size: number;
+  createdAt: string;
+  uploadedBy: UserRef | null;
+}
+
+export interface AuditChange {
+  field: string;
+  label?: string;
+  from: string | number | boolean | null;
+  to: string | number | boolean | null;
+}
+
+export interface AuditEntry {
+  id: string;
+  at: string;
+  userId: string | null;
+  userName: string;
+  viaAi: boolean;
+  action: string;
+  entity: string;
+  entityId: string | null;
+  label: string;
+  changes: AuditChange[];
+}
+
+export interface ForecastBucket {
+  amount: number;
+  weighted: number;
+  count: number;
+}
+
+export interface SalesReport {
+  seesInvoices: boolean;
+  totals: { revenue: number; previousRevenue: number; invoiceCount: number; won: number; wonCount: number; lostCount: number; winRate: number | null };
+  months: { month: string; revenue: number; won: number }[];
+  owners: { id: string | null; name: string; revenue: number; won: number; wonCount: number; lostCount: number; winRate: number | null }[];
+  customers: { id: string; name: string; revenue: number; invoices: number }[];
+  customerCount: number;
+  products: { key: string; productId: string | null; name: string; quantity: number; revenue: number }[];
+  productCount: number;
+  forecast: { months: ({ month: string } & ForecastBucket)[]; late: ForecastBucket; later: ForecastBucket; undated: ForecastBucket };
+}
+
+export interface SalesTargets {
+  year: number;
+  rows: { user: UserRef & { active: boolean }; goals: number[]; achieved: number[] }[];
 }

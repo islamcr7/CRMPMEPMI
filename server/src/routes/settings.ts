@@ -2,7 +2,10 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { optStr } from '../lib/http.js';
-import { requirePerm } from '../middleware/auth.js';
+import { can, requirePerm } from '../middleware/auth.js';
+import { config, mailConfigured } from '../config.js';
+import { auditUpdate } from '../lib/audit.js';
+import { mailRateLimit, sendMail } from '../lib/mail.js';
 
 const router = Router();
 
@@ -30,12 +33,28 @@ router.get('/', async (_req, res) => {
 
 router.put('/', requirePerm('admin.settings'), async (req, res) => {
   const data = schema.parse(req.body);
-  const org = await prisma.organization.upsert({
-    where: { id: 'default' },
-    create: { id: 'default', ...data },
-    update: data,
-  });
+  const before = await prisma.organization.upsert({ where: { id: 'default' }, create: {}, update: {} });
+  const org = await prisma.organization.update({ where: { id: 'default' }, data });
+  await auditUpdate(req, 'settings', { id: org.id, label: org.name }, before, org, Object.keys(schema.shape));
   res.json(org);
+});
+
+/** Envoi d'emails : configuré ou non ; l'adresse d'expédition n'est montrée qu'aux administrateurs. */
+router.get('/email', (req, res) => {
+  res.json({ enabled: mailConfigured(), from: mailConfigured() && can(req.user, 'admin.settings') ? config.smtp.from : null });
+});
+
+/** Email de test, envoyé à l'adresse de l'utilisateur connecté. */
+router.post('/email/test', requirePerm('admin.settings'), async (req, res) => {
+  const org = await prisma.organization.findUnique({ where: { id: 'default' } });
+  mailRateLimit(req.user!.id);
+  await sendMail({
+    fromName: org?.name ?? 'CRM PME',
+    to: [req.user!.email],
+    subject: 'Test d’envoi – CRM PME',
+    text: 'Cet email confirme que l’envoi depuis le CRM fonctionne.',
+  });
+  res.json({ to: req.user!.email });
 });
 
 export default router;
