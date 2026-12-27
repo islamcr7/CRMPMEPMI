@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma.js';
-import { notFound, optStr, qs } from '../lib/http.js';
+import { notFound, num, optStr, qs } from '../lib/http.js';
 import { requirePerm } from '../middleware/auth.js';
 import { audit, auditUpdate } from '../lib/audit.js';
 
@@ -13,8 +13,8 @@ const schema = z.object({
   sku: optStr(60),
   description: optStr(1000),
   unit: optStr(30),
-  unitPrice: z.coerce.number().min(-1e12).max(1e12),
-  taxRate: z.coerce.number().min(0).max(100),
+  unitPrice: num(-1e11, 1e11),
+  taxRate: num(0, 100),
   active: z.boolean().optional(),
 });
 

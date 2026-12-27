@@ -20,7 +20,11 @@ function csvCell(v: Cell): string {
   let s: string;
   if (v instanceof Date) s = v.toISOString().slice(0, 10);
   else if (typeof v === 'number') s = String(v).replace('.', ',');
-  else s = String(v);
+  else {
+    s = String(v);
+    // Un texte commençant par = + - @ serait exécuté comme une formule par Excel (sauf nombres et téléphones)
+    if (/^[=+\-@\t\r]/.test(s) && !/^[+-]?[\d\s().,-]+$/.test(s)) s = `'${s}`;
+  }
   return /[;"\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
@@ -144,7 +148,8 @@ const s = (max = 500) =>
     .nullish()
     .transform((v) => {
       if (v === null || v === undefined) return null;
-      const t = String(v).trim();
+      // Apostrophe ajoutée par notre export devant les textes ressemblant à une formule
+      const t = String(v).trim().replace(/^'(?=[=+\-@])/, '');
       return t === '' ? null : t.slice(0, max);
     });
 
@@ -159,7 +164,7 @@ const num = z
     const normalized = cleaned.includes(',') && cleaned.includes('.') ? cleaned.replace(/\./g, '').replace(',', '.') : cleaned.replace(',', '.');
     const n = Number(normalized);
     if (normalized === '' || Number.isNaN(n)) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: `Nombre invalide : « ${v} »` });
+      ctx.addIssue({ code: 'custom', message: `Nombre invalide : « ${v} »` });
       return z.NEVER;
     }
     return n;
@@ -205,11 +210,11 @@ const productRow = z.object({
   sku: s(60),
   description: s(1000),
   unit: s(30),
-  unitPrice: num,
-  taxRate: num,
+  unitPrice: num.refine((n) => n === null || Math.abs(n) <= 1e11, 'Prix hors limites'),
+  taxRate: num.refine((n) => n === null || (n >= 0 && n <= 100), 'TVA entre 0 et 100 %'),
 });
 
-const bodySchema = z.object({ rows: z.array(z.record(z.unknown())).min(1, 'Fichier vide').max(MAX_ROWS, `${MAX_ROWS} lignes maximum par import`) });
+const bodySchema = z.object({ rows: z.array(z.record(z.string(), z.unknown())).min(1, 'Fichier vide').max(MAX_ROWS, `${MAX_ROWS} lignes maximum par import`) });
 
 interface ImportResult {
   created: number;
@@ -219,13 +224,24 @@ interface ImportResult {
 
 /** Numéro de ligne dans le fichier (la ligne 1 est l'en-tête). */
 const lineNo = (i: number) => i + 2;
+/** Une ligne refusée par la base est signalée ; les autres continuent et l'import reste journalisé. */
+async function tryRow(result: ImportResult, i: number, fn: () => Promise<unknown>) {
+  try {
+    await fn();
+    return true;
+  } catch (e) {
+    console.error('Import, ligne', lineNo(i), e instanceof Error ? e.message.split('\n').pop() : e);
+    result.errors.push({ row: lineNo(i), message: 'Ligne refusée : valeur invalide' });
+    return false;
+  }
+}
 const issueMessage = (e: z.ZodError) => e.issues.map((i) => i.message).join(', ');
 
 importRouter.post('/companies', async (req, res) => {
   assertPerm(req.user!, 'companies.create');
   const { rows } = bodySchema.parse(req.body);
   const result: ImportResult = { created: 0, skipped: 0, errors: [] };
-  const existing = new Set((await prisma.company.findMany({ select: { name: true } })).map((c) => norm(c.name)));
+  const existing = new Set((await prisma.company.findMany({ where: scope.company(req.user!), select: { name: true } })).map((c) => norm(c.name)));
 
   for (const [i, raw] of rows.entries()) {
     const parsed = companyRow.safeParse(raw);
@@ -242,7 +258,7 @@ importRouter.post('/companies', async (req, res) => {
       result.skipped++;
       continue;
     }
-    await prisma.company.create({ data: { name, ...rest, ownerId: req.user!.id } });
+    if (!(await tryRow(result, i, () => prisma.company.create({ data: { name, ...rest, ownerId: req.user!.id } })))) continue;
     existing.add(norm(name));
     result.created++;
   }
@@ -256,9 +272,9 @@ importRouter.post('/contacts', async (req, res) => {
   const { rows } = bodySchema.parse(req.body);
   const result: ImportResult & { companiesCreated: number } = { created: 0, skipped: 0, errors: [], companiesCreated: 0 };
 
-  const companies = new Map((await prisma.company.findMany({ select: { id: true, name: true } })).map((c) => [norm(c.name), c.id]));
+  const companies = new Map((await prisma.company.findMany({ where: scope.company(req.user!), select: { id: true, name: true } })).map((c) => [norm(c.name), c.id]));
   const emails = new Set(
-    (await prisma.contact.findMany({ where: { email: { not: null } }, select: { email: true } })).map((c) => norm(c.email!)),
+    (await prisma.contact.findMany({ where: { ...scope.contact(req.user!), email: { not: null } }, select: { email: true } })).map((c) => norm(c.email!)),
   );
 
   for (const [i, raw] of rows.entries()) {
@@ -304,7 +320,7 @@ importRouter.post('/contacts', async (req, res) => {
       }
     }
 
-    await prisma.contact.create({
+    const ok = await tryRow(result, i, () => prisma.contact.create({
       data: {
         ...c,
         firstName: firstName ?? '',
@@ -313,7 +329,8 @@ importRouter.post('/contacts', async (req, res) => {
         companyId,
         ownerId: req.user!.id,
       },
-    });
+    }));
+    if (!ok) continue;
     if (c.email) emails.add(norm(c.email));
     result.created++;
   }
@@ -350,7 +367,7 @@ importRouter.post('/products', async (req, res) => {
       result.skipped++;
       continue;
     }
-    await prisma.product.create({ data: { name, ...rest, unitPrice, taxRate: taxRate ?? defaultTax } });
+    if (!(await tryRow(result, i, () => prisma.product.create({ data: { name, ...rest, unitPrice, taxRate: taxRate ?? defaultTax } })))) continue;
     names.add(norm(name));
     if (rest.sku) skus.add(norm(rest.sku));
     result.created++;

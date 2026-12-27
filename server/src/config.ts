@@ -7,6 +7,10 @@ export const config = {
   jwtSecret: process.env.JWT_SECRET ?? '',
   isProd: process.env.NODE_ENV === 'production',
   tokenTtlDays: 7,
+  /** Adresse publique du CRM, pour les liens envoyés par email. Jamais déduite de la requête (en-tête Host falsifiable). */
+  appUrl: (process.env.APP_URL || process.env.RENDER_EXTERNAL_URL || `http://localhost:${process.env.API_PORT ?? process.env.PORT ?? 4000}`).replace(/\/+$/, ''),
+  /** Nombre de proxys de confiance devant l'API ; 0 = connexion directe, l'en-tête X-Forwarded-For est ignoré */
+  trustProxy: Number(process.env.TRUST_PROXY ?? (process.env.RENDER ? 1 : 0)),
   /** Assistant IA : fournisseur compatible « OpenAI » (chat/completions avec outils) */
   ai: {
     apiKey: process.env.AI_API_KEY ?? '',
@@ -27,6 +31,8 @@ export const config = {
   },
 };
 
+/** L'adresse publique est-elle utilisable par un client ? (pas localhost) */
+export const publicUrlConfigured = () => !!(process.env.APP_URL || process.env.RENDER_EXTERNAL_URL);
 export const mailConfigured = () => !!(config.smtp.host && config.smtp.from);
 export const aiConfigured = () => !!(config.ai.baseUrl && config.ai.model);
 

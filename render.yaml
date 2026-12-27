@@ -39,6 +39,9 @@ services:
         sync: false
       - key: AI_MODEL
         sync: false
+      # Heure des automatisations (emails entre 8 h et 20 h) : à adapter à votre pays
+      - key: TZ
+        value: Europe/Paris
       # Envoi d'emails : l'offre gratuite de Render bloque les ports 25, 465 et 587, d'où 2525
       - key: SMTP_PORT
         value: "2525"

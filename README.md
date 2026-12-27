@@ -34,6 +34,14 @@ Comptes de démonstration (mots de passe dans `server/.env`) :
   - Numérotation séquentielle par année : `DEV-2026-0001`, `FAC-2026-0001`.
   - Les factures brouillon ont un numéro provisoire ; le numéro définitif est attribué à l'émission (pas de trou dans la séquence).
   - Un document émis n'est plus modifiable ; il peut seulement être annulé.
+- **Acomptes** : facture d'acompte en pourcentage d'un devis, répartie par taux de TVA ; la facture de solde déduit les acomptes émis.
+- **Devis en ligne** : un lien client permet de consulter le devis, télécharger le PDF, l'accepter ou le refuser sans compte. Le nom, la date et le commentaire sont enregistrés, et le responsable est prévenu. C'est un accord tracé, pas une signature électronique qualifiée.
+- **Factures récurrentes** : mensuelles, trimestrielles, semestrielles ou annuelles ; brouillon à vérifier, émission automatique, ou émission et envoi par email.
+- **Automatisations** (Administration) : relance d'impayé par tâche ou par email, devis sans réponse, tâche créée à une étape du pipeline, opportunité dormante. Vérifiées toutes les 10 minutes, une seule action par fiche, sans rattrapage des retards antérieurs à l'activation. Les emails partent entre 8 h et 20 h, heure du serveur (variable `TZ`).
+- **Agenda** : vues mois et semaine, déplacement à la souris, échéances des factures, devis et opportunités ; adresse d'abonnement pour Google Agenda ou Outlook (lecture seule) et fichier .ics par activité.
+- **Notifications** : devis accepté ou refusé, tâche ou opportunité confiée, facture récurrente créée, automatisation en échec.
+- **Doublons** : détection par nom, email, téléphone, identifiant fiscal ou site web, puis fusion (définitive) vers la fiche conservée.
+- **Mon compte** : changement de mot de passe, double authentification par application (avec 10 codes de secours), fermeture des autres sessions. En cas d'oubli : lien par email si SMTP est configuré, sinon lien de 24 h créé par un administrateur.
 - **Paiements** : encaissements partiels ou totaux (virement, chèque, espèces, carte, prélèvement), reste à payer, passage automatique en « payée » au solde ; supprimer un paiement fait repasser la facture en « émise ».
 - **Avoirs** : une facture émise ne s'annule plus directement ; « Créer un avoir » émet un avoir `AV-2026-0001` du même montant et annule la facture.
 - **Recouvrement** : factures non soldées, balance âgée (non échu, 1–30, 31–60, 61–90, + de 90 jours), relance en un clic. La relance est tracée dans l'historique du client, le compteur de relances augmente, et votre messagerie s'ouvre avec un email prérempli : rappel puis « Relance n°2… ».
@@ -54,9 +62,8 @@ Comptes de démonstration (mots de passe dans `server/.env`) :
   - Chaque rôle a aussi une **visibilité** : toutes les fiches, ou seulement celles dont l'utilisateur est responsable. Les devis et factures de ses clients restent visibles.
   - Cinq rôles sont livrés : Administrateur, Manager, Commercial (ses fiches), Comptable, Lecture seule.
   - Le serveur contrôle chaque action ; l'interface masque ce qui n'est pas autorisé. Un changement de droits s'applique immédiatement.
-  - Garde-fous : le rôle Administrateur ne peut être ni supprimé ni privé de la gestion des utilisateurs et des rôles, et il reste toujours au moins un administrateur actif.
+  - Garde-fous : le rôle Administrateur ne peut être ni supprimé ni privé de la gestion des utilisateurs et des rôles, et il reste toujours au moins un administrateur actif. Personne ne peut accorder un droit qu'il n'a pas, ni gérer un compte plus puissant que le sien.
 - **Assistant IA** (bouton ✨ en bas à droite, ou `Ctrl+J`) : répond aux questions sur vos données, propose des actions, rédige des emails et des relances, analyse le pipeline et donne des conseils. Détails dans la section [Assistant IA](#assistant-ia).
-- **Utilisateurs & rôles** : *Administrateur* (gestion des utilisateurs et des paramètres, suppression de toute fiche) et *Commercial* (accès à toutes les fiches, suppression uniquement des siennes).
 - **Paramètres** : identité de l'entreprise (en-tête des documents), devise (EUR, DZD, MAD, TND, XOF…), TVA par défaut, délai de paiement, RIB, pied de page.
 
 ## Structure
@@ -70,7 +77,8 @@ server/            API Express
   prisma/          Schéma, migrations, données de démo
   src/routes/      Une route par module (auth, companies, contacts, deals, activities, documents…)
   src/middleware/  Authentification JWT (cookie httpOnly) et rôles
-scripts/           Test de fumée de l'API
+scripts/           Tests de l'API
+.claude/agents/    Agent Claude Code qui teste la sécurité et la logique du backend
 ```
 
 ## Commandes utiles
@@ -82,6 +90,7 @@ scripts/           Test de fumée de l'API
 | `npm run serve:local` | Relance la version de production déjà compilée, sans recompiler (port modifiable : `PORT_LOCAL`) |
 | `npm run typecheck` | Vérification TypeScript client + serveur |
 | `npm run test:smoke` | 96 vérifications de bout en bout de l'API (serveur lancé, base seedée). **Crée des données** : à lancer de préférence sur une base de test (voir ci-dessous) |
+| `npm run test:features` | 101 vérifications de sécurité, de facturation (y compris en parallèle) et d'automatisation. Termine par le test de la limite d'essais, qui **bloque la connexion 15 minutes** depuis cette adresse (ou jusqu'au redémarrage de l'API) |
 | `npm run db:studio -w server` | Explorer la base (Prisma Studio) |
 | `npm run db:reset` | **Efface toute la base** puis la recrée et la re-seede (développement uniquement) |
 
@@ -95,7 +104,14 @@ DATABASE_URL="postgresql://crm:crm@localhost:5433/crm_test?schema=public" npx pr
 DATABASE_URL="postgresql://crm:crm@localhost:5433/crm_test?schema=public" API_PORT=4100 npx tsx src/index.ts
 # dans un autre terminal :
 bash scripts/smoke-test.sh http://localhost:4100/api
+node scripts/feature-test.mjs http://localhost:4100/api
 ```
+
+Le premier script utilise des noms fixes : relancez-le sur une base neuve. Avec la variable `AUTOMATIONS=off`, l'API ne lance pas les automatisations planifiées.
+
+### Agent de test de sécurité
+
+[`.claude/agents/testeur-securite.md`](.claude/agents/testeur-securite.md) décrit un agent pour Claude Code. Il attaque une copie locale de l'API sur une base jetable (droits, portée, sessions, entrées, facturation en parallèle), puis rend un rapport avec preuves, sans modifier le code. Pour l'utiliser, demandez à Claude Code : « lance l'agent testeur-securite ».
 
 ## Assistant IA
 
@@ -150,6 +166,8 @@ Limites de l'offre gratuite :
 - **Mise en veille** : l'application s'endort après 15 minutes sans visite. La première visite suivante prend environ une minute, le temps qu'elle redémarre. Ouvrez-la juste avant votre démo.
 - **Base de données** : la base gratuite expire 30 jours après sa création. Render prévient par email ; il suffit de recréer la base depuis le Blueprint.
 
+- **Automatisations** : elles s'arrêtent pendant la veille et reprennent à la visite suivante.
+
 Chaque `git push` sur la branche suivie redéploie automatiquement l'application.
 
 ## Mise en production
@@ -157,9 +175,10 @@ Chaque `git push` sur la branche suivie redéploie automatiquement l'application
 1. Base PostgreSQL gérée, `DATABASE_URL` et un `JWT_SECRET` long et aléatoire, `NODE_ENV=production`.
 2. `npm run build` puis `npm run db:deploy -w server`.
 3. `npm start` : l'API sert aussi l'interface compilée (`client/dist`) sur `API_PORT`.
-4. Placez-la derrière HTTPS (le cookie de session est `secure` en production).
+4. Placez-la derrière HTTPS (le cookie de session est `secure` en production). Renseignez `APP_URL` (adresse publique, utilisée dans les emails) et `TRUST_PROXY=1` si un proxy est devant l'API : sans lui, tous les visiteurs partagent la même limite d'essais. Sur Render, les deux sont détectés.
+   Gardez une seule instance : les limites d'essais sont en mémoire. Changer `JWT_SECRET` déconnecte tout le monde, ferme les liens de devis et oblige à réactiver la double authentification.
 5. Ne lancez pas le seed en production ; créez le premier administrateur via le seed avec vos propres valeurs `SEED_*`, puis changez son mot de passe.
 
 ## Pistes d'évolution
 
-Relances automatiques planifiées, avoirs partiels, import des champs personnalisés, multi-sociétés (multi-tenant), application mobile.
+Avoirs partiels, synchronisation bidirectionnelle avec Google Agenda ou Outlook, import des champs personnalisés, multi-sociétés (multi-tenant), application mobile.

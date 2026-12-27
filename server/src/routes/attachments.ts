@@ -111,10 +111,13 @@ router.post(
     const parent = res.locals.parent as Parent;
     const name = fileName(req);
     if (!Buffer.isBuffer(req.body) || req.body.length === 0) throw new HttpError(400, 'Fichier vide');
-    if ((await prisma.attachment.count({ where: { [parent.key]: parent.id } })) >= MAX_FILES) {
+    const file = await prisma.$transaction(async (tx) => {
+    // Envois simultanés sur une même fiche : l'un après l'autre, pour respecter la limite
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${parent.id}))`;
+    if ((await tx.attachment.count({ where: { [parent.key]: parent.id } })) >= MAX_FILES) {
       throw new HttpError(409, 'Maximum atteint : 50 pièces jointes par fiche');
     }
-    const file = await prisma.attachment.create({
+    return tx.attachment.create({
       data: {
         name,
         mime: MIME[path.extname(name).toLowerCase()] ?? 'application/octet-stream',
@@ -125,6 +128,7 @@ router.post(
       },
       select: meta,
     });
+    }, { timeout: 20_000 });
     await audit(req, 'ATTACH', parent.entity, parent, [{ field: 'attachment', from: null, to: name }]);
     res.status(201).json(file);
   },

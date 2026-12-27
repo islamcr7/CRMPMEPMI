@@ -8,6 +8,7 @@ import { NewMenu } from './NewMenu';
 import { Sidebar } from './Sidebar';
 import { Assistant } from './Assistant';
 import { LangSwitch } from './LangSwitch';
+import { Notifications } from './Notifications';
 
 import { t } from '../lib/i18n';
 const THEMES: { value: ThemePref; label: string; icon: typeof Sun }[] = [
@@ -122,6 +123,7 @@ export function Layout() {
           </button>
           <div className="ml-auto flex items-center gap-2">
             <NewMenu />
+            <Notifications />
             <LangSwitch />
             <ThemeSwitch value={theme} onChange={setTheme} />
           </div>

@@ -21,6 +21,7 @@ export const ACTION_LABELS: Record<string, string> = {
   targets: 'Fixer les objectifs',
   fields: 'Gérer les champs personnalisés',
   audit: 'Consulter le journal d’audit',
+  automations: 'Gérer les automatisations',
 };
 
 export const MODULES = [
@@ -34,7 +35,7 @@ export const MODULES = [
   { key: 'reports', label: 'Rapports', actions: ['view', 'targets'] },
   { key: 'data', label: 'Import / export', actions: ['import', 'export'] },
   { key: 'ai', label: 'Assistant IA', actions: ['use'] },
-  { key: 'admin', label: 'Administration', actions: ['users', 'roles', 'settings', 'fields', 'audit'] },
+  { key: 'admin', label: 'Administration', actions: ['users', 'roles', 'settings', 'fields', 'automations', 'audit'] },
 ] as const;
 
 export const ALL_PERMISSIONS: string[] = MODULES.flatMap((m) => m.actions.map((a) => `${m.key}.${a}`));

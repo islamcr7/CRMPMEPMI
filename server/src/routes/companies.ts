@@ -6,6 +6,7 @@ import { notFound, optId, optStr, pagination, qs } from '../lib/http.js';
 import { assertAssignable, can, scope, type AuthUser } from '../middleware/auth.js';
 import { relatedIncludes } from '../lib/visibility.js';
 import { audit, auditUpdate } from '../lib/audit.js';
+import { assertRefs } from '../lib/scopeRefs.js';
 import { customSchema, mergeCustom } from '../lib/customFields.js';
 
 // Droits contrôlés au montage : requireCrud('companies') (voir index.ts)
@@ -89,6 +90,7 @@ router.get('/:id', async (req, res) => {
 router.post('/', async (req, res) => {
   const { custom: customPatch, ...data } = schema.parse(req.body);
   assertAssignable(req.user!, data.ownerId);
+  await assertRefs(req.user!, data);
   const custom = await mergeCustom('COMPANY', {}, customPatch);
   const company = await prisma.company.create({
     data: { ...data, custom: custom.data, ownerId: data.ownerId === undefined ? req.user!.id : data.ownerId },
@@ -108,6 +110,7 @@ router.patch('/:id', async (req, res) => {
   const { custom: customPatch, ...data } = schema.partial().parse(req.body);
   assertAssignable(req.user!, data.ownerId);
   const current = await findScoped(String(req.params.id), req.user!);
+  await assertRefs(req.user!, data, current);
   const custom = await mergeCustom('COMPANY', current.custom, customPatch);
   const company = await prisma.company.update({ where: { id: current.id }, data: { ...data, custom: custom.data } });
   await auditUpdate(req, 'company', auditRef(company), current, company, AUDITED, custom.changes);

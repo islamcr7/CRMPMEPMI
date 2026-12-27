@@ -1,6 +1,6 @@
 import type { ActivityType, ContactStatus, DealStage, DocumentStatus, DocumentType, PaymentMethod } from '../types';
 
-import { t } from './i18n';
+import { getLang, t } from './i18n';
 export type Tone = 'slate' | 'blue' | 'indigo' | 'violet' | 'amber' | 'green' | 'red' | 'cyan';
 
 export const STAGES: { value: DealStage; label: string; tone: Tone }[] = [
@@ -28,7 +28,8 @@ export const ACTIVITY_TYPES: { value: ActivityType; label: string }[] = [
 ];
 
 export const DOC_TYPES: Record<DocumentType, { label: string; plural: string }> = {
-  QUOTE: { label: t('Devis'), plural: t('Devis') },
+  // « Devis » est invariable en français, pas « quote » en anglais
+  QUOTE: { label: getLang() === 'en' ? 'Quote' : 'Devis', plural: t('Devis') },
   INVOICE: { label: t('Facture'), plural: t('Factures') },
   CREDIT_NOTE: { label: t('Avoir'), plural: t('Avoirs') },
 };

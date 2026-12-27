@@ -6,7 +6,9 @@ import type { AuthUser } from '../types';
 interface AuthState {
   user: AuthUser | null;
   loading: boolean;
-  login: (email: string, password: string) => Promise<void>;
+  /** Renvoie un ticket si le compte demande un second code, à passer à verifyCode */
+  login: (email: string, password: string) => Promise<string | null>;
+  verifyCode: (ticket: string, code: string) => Promise<void>;
   logout: () => Promise<void>;
   /** Relit l'utilisateur (ex. après modification des droits de son rôle) */
   refresh: () => Promise<void>;
@@ -38,7 +40,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = useCallback(
     async (email: string, password: string) => {
-      const u = await api<AuthUser>('/auth/login', 'POST', { email, password });
+      const r = await api<AuthUser | { twoFactor: true; ticket: string }>('/auth/login', 'POST', { email, password });
+      if ('ticket' in r) return r.ticket;
+      qc.clear();
+      setUser(r);
+      return null;
+    },
+    [qc],
+  );
+
+  const verifyCode = useCallback(
+    async (ticket: string, code: string) => {
+      const u = await api<AuthUser>('/auth/login/2fa', 'POST', { ticket, code });
       qc.clear();
       setUser(u);
     },
@@ -53,7 +66,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const can = useCallback((perm: string) => !!user?.permissions.includes(perm), [user]);
 
-  return <AuthContext.Provider value={{ user, loading, login, logout, refresh, can }}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={{ user, loading, login, verifyCode, logout, refresh, can }}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth() {

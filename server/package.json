@@ -28,7 +28,8 @@
     "morgan": "^1.10.0",
     "nodemailer": "^10.6.5",
     "pdfkit": "^0.21.0",
-    "zod": "^3.25.0"
+    "qrcode": "^1.5.4",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/cookie-parser": "^1.4.8",
@@ -37,6 +38,7 @@
     "@types/morgan": "^1.9.9",
     "@types/node": "^22.15.0",
     "@types/pdfkit": "^0.17.7",
+    "@types/qrcode": "^1.5.6",
     "prisma": "^6.16.0",
     "tsx": "^4.19.4",
     "typescript": "^5.8.3"

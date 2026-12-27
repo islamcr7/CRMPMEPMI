@@ -6,6 +6,7 @@ import { notFound, optId, optStr, pagination, qs } from '../lib/http.js';
 import { assertAssignable, scope, type AuthUser } from '../middleware/auth.js';
 import { relatedIncludes } from '../lib/visibility.js';
 import { audit, auditUpdate } from '../lib/audit.js';
+import { assertRefs } from '../lib/scopeRefs.js';
 import { customSchema, mergeCustom } from '../lib/customFields.js';
 
 const router = Router();
@@ -100,6 +101,7 @@ async function findScoped(id: string, u: AuthUser) {
 router.post('/', async (req, res) => {
   const { custom: customPatch, ...data } = schema.parse(req.body);
   assertAssignable(req.user!, data.ownerId);
+  await assertRefs(req.user!, data);
   const custom = await mergeCustom('CONTACT', {}, customPatch);
   const contact = await prisma.contact.create({
     data: { ...data, custom: custom.data, ownerId: data.ownerId === undefined ? req.user!.id : data.ownerId },
@@ -112,6 +114,7 @@ router.patch('/:id', async (req, res) => {
   const { custom: customPatch, ...data } = schema.partial().parse(req.body);
   assertAssignable(req.user!, data.ownerId);
   const current = await findScoped(String(req.params.id), req.user!);
+  await assertRefs(req.user!, data, current);
   const custom = await mergeCustom('CONTACT', current.custom, customPatch);
   const contact = await prisma.contact.update({ where: { id: current.id }, data: { ...data, custom: custom.data } });
   await auditUpdate(req, 'contact', auditRef(contact), current, contact, AUDITED, custom.changes);

@@ -5,6 +5,8 @@ import { prisma } from '../lib/prisma.js';
 import { notFound, optDate, optId, optStr, qs } from '../lib/http.js';
 import { scope, type AuthUser } from '../middleware/auth.js';
 import { audit, auditUpdate } from '../lib/audit.js';
+import { assertRefs } from '../lib/scopeRefs.js';
+import { notify } from '../lib/notify.js';
 
 const router = Router();
 
@@ -22,6 +24,7 @@ const schema = z.object({
   subject: z.string().trim().min(1, 'Objet requis').max(200),
   description: optStr(5000),
   dueDate: optDate,
+  duration: z.number().int().min(5).max(1440).nullish(),
   done: z.boolean().optional(),
   companyId: optId,
   contactId: optId,
@@ -29,7 +32,7 @@ const schema = z.object({
   assigneeId: optId,
 });
 
-const AUDITED = ['type', 'subject', 'description', 'dueDate', 'done', 'companyId', 'contactId', 'dealId', 'assigneeId'];
+const AUDITED = ['type', 'subject', 'description', 'dueDate', 'duration', 'done', 'companyId', 'contactId', 'dealId', 'assigneeId'];
 const auditRef = (a: { id: string; subject: string }) => ({ id: a.id, label: a.subject });
 
 function startOfDay(d = new Date()) {
@@ -77,8 +80,14 @@ async function findScoped(id: string, u: AuthUser) {
   return activity;
 }
 
+type Assigned = { subject: string; assigneeId: string | null; done: boolean; dealId: string | null; contactId: string | null; companyId: string | null };
+/** Prévient la personne à qui un collègue confie une tâche. */
+const notifyAssignee = (u: AuthUser, a: Assigned) =>
+  a.assigneeId && a.assigneeId !== u.id && !a.done ? notify([a.assigneeId], 'TASK_ASSIGNED', { subject: a.subject, by: u.name }, '/activities') : undefined;
+
 router.post('/', async (req, res) => {
   const data = schema.parse(req.body);
+  await assertRefs(req.user!, data);
   const activity = await prisma.activity.create({
     data: {
       ...data,
@@ -91,12 +100,14 @@ router.post('/', async (req, res) => {
     include,
   });
   await audit(req, 'CREATE', 'activity', auditRef(activity));
+  await notifyAssignee(req.user!, activity);
   res.status(201).json(activity);
 });
 
 router.patch('/:id', async (req, res) => {
   const data = schema.partial().parse(req.body);
   const current = await findScoped(String(req.params.id), req.user!);
+  await assertRefs(req.user!, data, current);
   const activity = await prisma.activity.update({
     where: { id: current.id },
     data: {
@@ -106,6 +117,7 @@ router.patch('/:id', async (req, res) => {
     include,
   });
   await auditUpdate(req, 'activity', auditRef(activity), current, activity, AUDITED);
+  if (activity.assigneeId !== current.assigneeId) await notifyAssignee(req.user!, activity);
   res.json(activity);
 });
 

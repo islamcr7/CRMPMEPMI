@@ -49,6 +49,8 @@ export interface User extends UserRef {
   roleId?: string;
   role?: RoleRef;
   active?: boolean;
+  /** Visible de ceux qui gèrent les comptes */
+  twoFactor?: boolean;
   createdAt?: string;
 }
 
@@ -132,6 +134,8 @@ export interface Activity {
   subject: string;
   description: string | null;
   dueDate: string | null;
+  /** Minutes */
+  duration: number | null;
   done: boolean;
   completedAt: string | null;
   companyId: string | null;
@@ -181,7 +185,14 @@ export interface DocumentFull extends Omit<DocumentSummary, 'company' | 'contact
   dealId: string | null;
   deal: { id: string; title: string } | null;
   source: { id: string; number: string; type: DocumentType } | null;
-  derived: { id: string; number: string; type: DocumentType }[];
+  derived: { id: string; number: string; type: DocumentType; status: DocumentStatus; isDeposit: boolean; total: Money }[];
+  isDeposit: boolean;
+  /** Devis en ligne : lien ouvert depuis, puis réponse du client */
+  sharedAt: string | null;
+  decidedAt: string | null;
+  decidedBy: string | null;
+  decisionNote: string | null;
+  recurring: { id: string; name: string } | null;
   lines: DocumentLine[];
   payments: Payment[];
 }
@@ -324,3 +335,68 @@ export interface SalesTargets {
   year: number;
   rows: { user: UserRef & { active: boolean }; goals: number[]; achieved: number[] }[];
 }
+
+export interface RecurringInvoice {
+  id: string;
+  name: string;
+  companyId: string;
+  company: { id: string; name: string; email: string | null };
+  contactId: string | null;
+  contact: { id: string; firstName: string; lastName: string; email: string | null } | null;
+  owner: UserRef | null;
+  everyMonths: number;
+  nextDate: string;
+  endDate: string | null;
+  autoIssue: boolean;
+  autoEmail: boolean;
+  active: boolean;
+  notes: string | null;
+  lines: DocumentLine[];
+  subtotal: Money;
+  total: Money;
+  documents: { id: string; number: string; status: DocumentStatus; total: Money; issueDate: string }[];
+}
+
+export type AutomationType = 'INVOICE_OVERDUE' | 'QUOTE_PENDING' | 'DEAL_STAGE' | 'DEAL_STALE';
+export interface AutomationConfig {
+  days?: number;
+  mode?: 'EMAIL' | 'TASK';
+  subject?: string;
+  stage?: DealStage;
+  activity?: ActivityType;
+  dueInDays?: number;
+}
+export interface AutomationRule {
+  id: string;
+  type: AutomationType;
+  name: string;
+  active: boolean;
+  config: AutomationConfig;
+  _count: { runs: number };
+}
+export interface AutomationRun {
+  id: string;
+  label: string;
+  link: string | null;
+  status: 'PENDING' | 'OK' | 'SKIPPED' | 'ERROR';
+  message: string | null;
+  at: string;
+  rule: { name: string };
+}
+
+export interface AppNotification {
+  id: string;
+  kind: string;
+  params: Record<string, string | number>;
+  link: string | null;
+  readAt: string | null;
+  createdAt: string;
+}
+
+export interface CalendarData {
+  activities: Activity[];
+  documents: { id: string; type: DocumentType; number: string; dueDate: string; total: Money; amountPaid: Money; company: { name: string } }[];
+  deals: { id: string; title: string; expectedCloseDate: string; amount: Money }[];
+}
+
+export type Duplicate = (Company | Contact) & { _count?: Record<string, number> };

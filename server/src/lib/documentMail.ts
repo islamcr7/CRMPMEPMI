@@ -1,5 +1,4 @@
 import type { Organization } from '@prisma/client';
-import type { AuthUser } from '../middleware/auth.js';
 import { formatDay, formatMoney, type Lang, type PdfDoc } from './documentPdf.js';
 
 export type MailKind = 'send' | 'reminder';
@@ -7,7 +6,9 @@ export type MailKind = 'send' | 'reminder';
 const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 
 /** Email proposé pour envoyer un document ou relancer une facture ; l'utilisateur peut le modifier. */
-export function draftMail(kind: MailKind, doc: PdfDoc & { reminderCount: number }, org: Organization, user: AuthUser, lang: Lang) {
+export function draftMail(kind: MailKind, doc: PdfDoc & { reminderCount: number }, org: Organization, user: { name: string }, lang: Lang, quoteUrl?: string) {
+  // Envoi automatique sans responsable : l'entreprise signe seule
+  const signature = user.name === org.name ? [org.name] : [user.name, org.name];
   const remaining = round2(Number(doc.total) - Number(doc.amountPaid));
   const money = (v: number) => formatMoney(v, org.currency, lang);
   const issued = formatDay(doc.issueDate, lang);
@@ -21,7 +22,7 @@ export function draftMail(kind: MailKind, doc: PdfDoc & { reminderCount: number 
 
   if (lang === 'en') {
     const hello = contact ? `Hello ${contact},` : 'Hello,';
-    const end = ['', 'Kind regards,', user.name, org.name];
+    const end = ['', 'Kind regards,', ...signature];
     if (kind === 'reminder') {
       subject = `${n > 1 ? `Reminder no. ${n}` : 'Reminder'} – invoice ${doc.number} awaiting payment`;
       lines = [
@@ -34,7 +35,7 @@ export function draftMail(kind: MailKind, doc: PdfDoc & { reminderCount: number 
       ];
     } else if (doc.type === 'QUOTE') {
       subject = `Quote ${doc.number} – ${org.name}`;
-      lines = [hello, '', `Please find attached our quote ${doc.number} for a total of ${money(Number(doc.total))} incl. VAT, valid until ${due}.`, '', 'To accept it, simply return the signed quote. I am happy to answer any question.', ...end];
+      lines = [hello, '', `Please find attached our quote ${doc.number} for a total of ${money(Number(doc.total))} incl. VAT, valid until ${due}.`, '', quoteUrl ? `View and accept it online: ${quoteUrl}` : 'To accept it, simply return the signed quote.', '', 'I am happy to answer any question.', ...end];
     } else if (doc.type === 'CREDIT_NOTE') {
       subject = `Credit note ${doc.number} – ${org.name}`;
       lines = [hello, '', `Please find attached credit note ${doc.number} for ${money(Number(doc.total))} incl. VAT${doc.source ? `, cancelling invoice ${doc.source.number}` : ''}.`, ...end];
@@ -44,7 +45,7 @@ export function draftMail(kind: MailKind, doc: PdfDoc & { reminderCount: number 
     }
   } else {
     const hello = contact ? `Bonjour ${contact},` : 'Bonjour,';
-    const end = ['', 'Cordialement,', user.name, org.name];
+    const end = ['', 'Cordialement,', ...signature];
     if (kind === 'reminder') {
       subject = `${n > 1 ? `Relance n°${n} – ` : 'Rappel – '}facture ${doc.number} en attente de règlement`;
       lines = [
@@ -57,7 +58,7 @@ export function draftMail(kind: MailKind, doc: PdfDoc & { reminderCount: number 
       ];
     } else if (doc.type === 'QUOTE') {
       subject = `Devis ${doc.number} – ${org.name}`;
-      lines = [hello, '', `Veuillez trouver ci-joint notre devis ${doc.number} d’un montant de ${money(Number(doc.total))} TTC, valable jusqu’au ${due}.`, '', 'Pour l’accepter, il vous suffit de nous le retourner signé. Je reste à votre disposition pour toute question.', ...end];
+      lines = [hello, '', `Veuillez trouver ci-joint notre devis ${doc.number} d’un montant de ${money(Number(doc.total))} TTC, valable jusqu’au ${due}.`, '', quoteUrl ? `Pour le consulter et l’accepter en ligne : ${quoteUrl}` : 'Pour l’accepter, il vous suffit de nous le retourner signé.', '', 'Je reste à votre disposition pour toute question.', ...end];
     } else if (doc.type === 'CREDIT_NOTE') {
       subject = `Avoir ${doc.number} – ${org.name}`;
       lines = [hello, '', `Veuillez trouver ci-joint l’avoir ${doc.number} d’un montant de ${money(Number(doc.total))} TTC${doc.source ? `, qui annule la facture ${doc.source.number}` : ''}.`, ...end];

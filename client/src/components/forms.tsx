@@ -251,7 +251,12 @@ export interface ActivityDefaults {
   company?: { id: string; name: string } | null;
   contact?: { id: string; firstName: string; lastName: string } | null;
   deal?: { id: string; title: string } | null;
+  /** Date proposée (clic dans l'agenda) */
+  dueDate?: string;
 }
+
+const DURATIONS = [15, 30, 45, 60, 90, 120, 180, 240, 480];
+export const formatDuration = (m: number) => (m < 60 ? t('{n} min', { n: m }) : `${Math.floor(m / 60)} h${m % 60 ? ` ${String(m % 60).padStart(2, '0')}` : ''}`);
 
 export function ActivityForm({ open, onClose, activity, defaults }: { open: boolean; onClose: () => void; activity?: Activity; defaults?: ActivityDefaults }) {
   const { user } = useAuth();
@@ -262,7 +267,8 @@ export function ActivityForm({ open, onClose, activity, defaults }: { open: bool
     type: (activity?.type ?? defaults?.type ?? 'CALL') as ActivityType,
     subject: activity?.subject ?? '',
     description: activity?.description ?? '',
-    dueDate: toDateTimeInput(activity?.dueDate),
+    dueDate: toDateTimeInput(activity ? activity.dueDate : defaults?.dueDate),
+    duration: String(activity?.duration ?? ''),
     companyId: company?.id ?? null,
     companyName: company?.name ?? null,
     contactId: contact?.id ?? null,
@@ -274,8 +280,8 @@ export function ActivityForm({ open, onClose, activity, defaults }: { open: bool
   const save = useSave<Activity>('/activities', activity?.id);
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    const { companyName: _a, contactName: _b, dealName: _c, dueDate, ...rest } = f;
-    save.mutate({ ...rest, dueDate: fromDateTimeInput(dueDate) }, { onSuccess: () => onClose() });
+    const { companyName: _a, contactName: _b, dealName: _c, dueDate, duration, ...rest } = f;
+    save.mutate({ ...rest, dueDate: fromDateTimeInput(dueDate), duration: duration ? Number(duration) : null }, { onSuccess: () => onClose() });
   };
   return (
     <Modal open={open} onClose={onClose} title={activity ? t('Modifier l’activité') : t('Nouvelle activité')} wide>
@@ -289,7 +295,20 @@ export function ActivityForm({ open, onClose, activity, defaults }: { open: bool
               </option>
             ))}
           </Select>
-          <Input label={t("Échéance")} type="datetime-local" value={f.dueDate} onChange={set('dueDate')} />
+          <div className="grid grid-cols-[1fr_7.5rem] gap-3">
+            <Input label={t("Échéance")} type="datetime-local" value={f.dueDate} onChange={set('dueDate')} />
+            <Select label={t('Durée')} value={f.duration} onChange={set('duration')}>
+              <option value="">—</option>
+              {[...new Set([...DURATIONS, Number(f.duration)])]
+                .filter(Boolean)
+                .sort((a, b) => a - b)
+                .map((m) => (
+                  <option key={m} value={m}>
+                    {formatDuration(m)}
+                  </option>
+                ))}
+            </Select>
+          </div>
           <Input label={t("Objet *")} value={f.subject} onChange={set('subject')} required autoFocus className="sm:col-span-2" />
           <Textarea label={t("Description / compte rendu")} value={f.description} onChange={set('description')} className="sm:col-span-2" />
           <EntityPicker kind="company" label={t("Entreprise")} value={f.companyId} valueLabel={f.companyName} onChange={(companyId, companyName) => patch({ companyId, companyName })} />

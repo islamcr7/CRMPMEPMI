@@ -7,13 +7,15 @@ import type { Request } from 'express';
 import { Prisma } from '@prisma/client';
 import { prisma } from './prisma.js';
 import { isAiCall } from './internal.js';
+import { clip } from './http.js';
 
 export type AuditEntity =
   | 'company' | 'contact' | 'deal' | 'activity' | 'document' | 'product'
-  | 'user' | 'role' | 'settings' | 'target' | 'customField' | 'import';
+  | 'user' | 'role' | 'settings' | 'target' | 'customField' | 'import'
+  | 'recurring' | 'automation';
 export type AuditAction =
   | 'CREATE' | 'UPDATE' | 'DELETE' | 'STATUS' | 'EMAIL' | 'REMIND' | 'PAYMENT' | 'PAYMENT_DELETE'
-  | 'CREDIT' | 'CONVERT' | 'IMPORT' | 'ATTACH' | 'DETACH';
+  | 'CREDIT' | 'CONVERT' | 'IMPORT' | 'ATTACH' | 'DETACH' | 'MERGE' | 'SHARE' | 'UNSHARE' | 'ACCEPT' | 'REFUSE' | 'RESET_LINK' | 'LOGIN' | 'LOGIN_FAILED';
 
 type Value = string | number | boolean | null;
 export interface Change {
@@ -31,15 +33,26 @@ export async function audit(
   record: { id?: string | null; label: string },
   changes: Change[] = [],
 ) {
+  await auditAs({ id: req.user!.id, name: req.user!.name, viaAi: isAiCall(req) }, action, entity, record, changes);
+}
+
+/** Acteur hors session : client en ligne, automatisation, réinitialisation du mot de passe. */
+export async function auditAs(
+  who: { id: string | null; name: string; viaAi?: boolean },
+  action: AuditAction,
+  entity: AuditEntity,
+  record: { id?: string | null; label: string },
+  changes: Change[] = [],
+) {
   await prisma.auditLog.create({
     data: {
-      userId: req.user!.id,
-      userName: req.user!.name,
-      viaAi: isAiCall(req),
+      userId: who.id,
+      userName: clip(who.name, 200),
+      viaAi: who.viaAi ?? false,
       action,
       entity,
       entityId: record.id ?? null,
-      label: record.label.slice(0, 300),
+      label: clip(record.label, 300),
       changes: changes as unknown as Prisma.InputJsonValue,
     },
   });
@@ -52,7 +65,7 @@ function plain(v: unknown): Value {
   if (v instanceof Prisma.Decimal) return v.toNumber();
   if (typeof v === 'number' || typeof v === 'boolean') return v;
   const s = Array.isArray(v) ? v.join(', ') : String(v);
-  return s.length > MAX ? `${s.slice(0, MAX)}…` : s;
+  return s.length > MAX ? `${clip(s, MAX)}…` : s;
 }
 
 const person = (c: { firstName: string; lastName: string } | null) => (c ? `${c.firstName} ${c.lastName}` : null);

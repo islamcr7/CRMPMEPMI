@@ -1,13 +1,13 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Calendar, CheckSquare, FileText, Mail, Pencil, Phone, Square, StickyNote, Trash2, Users } from 'lucide-react';
+import { Calendar, CalendarPlus, CheckSquare, FileText, Mail, Pencil, Phone, Square, StickyNote, Trash2, Users } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { ACTIVITY_TYPES, label } from '../lib/labels';
 import { formatDate, fullName, isOverdue } from '../lib/format';
 import type { Activity, ActivityType } from '../types';
-import { ActivityForm } from './forms';
+import { ActivityForm, formatDuration } from './forms';
 import { Avatar, EmptyState } from './ui';
 import { confirmDialog, toast } from './feedback';
 
@@ -80,6 +80,7 @@ export function ActivityList({ items, showLinks = true, emptyText = t('Aucune ac
                     <span className={`inline-flex items-center gap-1 ${late ? 'font-medium text-red-600' : ''}`}>
                       <Calendar className="h-3 w-3" />
                       {formatDate(a.dueDate, true)}
+                      {a.duration && ` · ${formatDuration(a.duration)}`}
                       {late && t(' · en retard')}
                     </span>
                   )}
@@ -102,6 +103,11 @@ export function ActivityList({ items, showLinks = true, emptyText = t('Aucune ac
                 </div>
               </div>
               <div className="flex shrink-0 gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100">
+                {a.dueDate && a.type !== 'NOTE' && (
+                  <a href={`/api/calendar/activities/${a.id}/ics`} className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700" title={t('Ajouter à mon agenda (.ics)')} aria-label={t('Ajouter à mon agenda (.ics)')}>
+                    <CalendarPlus className="h-4 w-4" />
+                  </a>
+                )}
                 {can('activities.edit') && (
                 <button onClick={() => setEditing(a)} className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label={t("Modifier")}>
                   <Pencil className="h-4 w-4" />

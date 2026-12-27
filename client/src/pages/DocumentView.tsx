@@ -1,13 +1,14 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, BellRing, CheckCircle2, Download, FileMinus, FileOutput, Mail, Pencil, Printer, Send, Trash2, Wallet, XCircle } from 'lucide-react';
+import { ArrowLeft, BellRing, CheckCircle2, Download, FileMinus, FileOutput, Link2, Mail, Pencil, Percent, Printer, RotateCcw, Send, Trash2, Wallet, XCircle } from 'lucide-react';
 import { api } from '../lib/api';
 import { formatDate, fullName, isOverdue, toDateInput, useMoney, useSettings } from '../lib/format';
 import { DOC_STATUSES, DOC_TYPES, PAYMENT_METHODS, label } from '../lib/labels';
 import type { DocumentFull, DocumentStatus, PaymentMethod } from '../types';
 import { Badge, Button, Card, ErrorBox, FormActions, Input, Modal, Select, Spinner } from '../components/ui';
 import { useAuth } from '../lib/auth';
+import { CopyField } from '../components/CopyField';
 import { confirmDialog, toast } from '../components/feedback';
 
 import { Attachments } from '../components/Attachments';
@@ -15,7 +16,7 @@ import { EmailDialog, useEmailStatus } from '../components/EmailDialog';
 import { RecordHistory } from '../components/History';
 
 import { getLang, locale, t } from '../lib/i18n';
-const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+const round2 = (n: number) => (Math.sign(n) * Math.round((Math.abs(n) + Number.EPSILON) * 100)) / 100 || 0;
 
 function PaymentModal({ doc, remaining, onClose }: { doc: DocumentFull; remaining: number; onClose: () => void }) {
   const qc = useQueryClient();
@@ -61,6 +62,76 @@ function PaymentModal({ doc, remaining, onClose }: { doc: DocumentFull; remainin
   );
 }
 
+/** Facture d'acompte : un pourcentage du devis, réparti par taux de TVA. */
+function DepositModal({ doc, onClose }: { doc: DocumentFull; onClose: () => void }) {
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  const money = useMoney();
+  const [percent, setPercent] = useState('30');
+  const save = useMutation({
+    mutationFn: () => api<DocumentFull>(`/documents/${doc.id}/deposit`, 'POST', { percent: Number(percent) }),
+    onSuccess: (inv) => {
+      qc.invalidateQueries();
+      onClose();
+      navigate(`/documents/${inv.id}`);
+    },
+  });
+  return (
+    <Modal open onClose={onClose} title={t('Facture d’acompte sur {number}', { number: doc.number })}>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          save.mutate();
+        }}
+        className="space-y-4"
+      >
+        <ErrorBox error={save.error} />
+        <Input label={t('Pourcentage du devis *')} type="number" min={1} max={99} step="0.01" value={percent} onChange={(e) => setPercent(e.target.value)} required autoFocus />
+        <p className="text-sm text-slate-600">
+          {t('Environ {amount} TTC sur {total}. Une facture en brouillon est créée ; son montant sera déduit de la facture de solde.', { amount: money(round2((Number(doc.total) * (Number(percent) || 0)) / 100)), total: money(doc.total) })}
+        </p>
+        <FormActions onCancel={onClose} loading={save.isPending} submitLabel={t('Créer l’acompte')} />
+      </form>
+    </Modal>
+  );
+}
+
+/** Lien public : le client consulte le devis et répond sans compte. */
+function ShareModal({ doc, onClose }: { doc: DocumentFull; onClose: () => void }) {
+  const qc = useQueryClient();
+  const refresh = () => qc.invalidateQueries({ queryKey: ['document', doc.id] });
+  const open = useMutation({ mutationFn: () => api<{ path: string }>(`/documents/${doc.id}/share`, 'POST'), onSuccess: refresh });
+  const close = useMutation({
+    mutationFn: () => api(`/documents/${doc.id}/share`, 'DELETE'),
+    onSuccess: () => {
+      refresh();
+      toast.success(t('Lien fermé : l’ancienne adresse ne fonctionne plus'));
+      onClose();
+    },
+  });
+  return (
+    <Modal open onClose={onClose} title={t('Lien client pour {number}', { number: doc.number })}>
+      <div className="space-y-4">
+        <ErrorBox error={open.error || close.error} />
+        <p className="text-sm text-slate-600">{t('Avec ce lien, votre client consulte le devis, télécharge le PDF, l’accepte ou le refuse. Il n’a pas besoin de compte. Vous êtes prévenu(e) de sa réponse.')}</p>
+        {open.data ? (
+          <CopyField label={t('Lien client')} value={window.location.origin + open.data.path} />
+        ) : (
+          <Button onClick={() => open.mutate()} loading={open.isPending}>
+            <Link2 className="h-4 w-4" /> {doc.sharedAt ? t('Afficher le lien') : t('Créer le lien')}
+          </Button>
+        )}
+        {window.location.hostname === 'localhost' && <p className="text-xs text-amber-700">{t('Le CRM tourne sur cet ordinateur : ce lien ne s’ouvrira chez votre client qu’une fois le CRM hébergé.')}</p>}
+        {doc.sharedAt && (
+          <Button variant="danger" size="sm" onClick={() => close.mutate()} loading={close.isPending}>
+            {t('Fermer le lien')}
+          </Button>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
 export default function DocumentViewPage() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -69,6 +140,8 @@ export default function DocumentViewPage() {
   const { can } = useAuth();
   const { data: org } = useSettings();
   const [paying, setPaying] = useState(false);
+  const [depositing, setDepositing] = useState(false);
+  const [sharing, setSharing] = useState(false);
   const [mailing, setMailing] = useState<'send' | 'reminder' | null>(null);
   const emailEnabled = useEmailStatus().data?.enabled ?? false;
   const [notice, setNotice] = useState<string | null>(null);
@@ -126,7 +199,10 @@ export default function DocumentViewPage() {
   const remaining = round2(Number(doc.total) - paid);
   const late = isInvoice && doc.status === 'SENT' && isOverdue(doc.dueDate);
   const isDraftNumber = doc.number.startsWith('BROUILLON-');
-  const hasInvoice = doc.derived.some((d) => d.type === 'INVOICE');
+  const invoices = doc.derived.filter((d) => d.type === 'INVOICE' && d.status !== 'CANCELLED');
+  const hasInvoice = invoices.some((d) => !d.isDeposit);
+  const hasDeposit = invoices.some((d) => d.isDeposit);
+  const billable = doc.type === 'QUOTE' && (doc.status === 'SENT' || doc.status === 'ACCEPTED') && !hasInvoice && can('quotes.edit') && can('invoices.create');
   const hasCredit = doc.derived.some((d) => d.type === 'CREDIT_NOTE');
   const taxByRate = doc.lines.reduce<Record<string, number>>((acc, l) => {
     const ht = Number(l.quantity) * Number(l.unitPrice);
@@ -184,15 +260,30 @@ export default function DocumentViewPage() {
                 </Button>
               </>
             )}
-            {doc.type === 'QUOTE' && (doc.status === 'SENT' || doc.status === 'ACCEPTED') && !hasInvoice && can('quotes.edit') && can('invoices.create') && (
+            {billable && (
               <Button
                 onClick={async () =>
-                  (await confirmDialog({ title: t('Transformer en facture ?'), message: t('Une facture brouillon est créée avec les mêmes lignes. Le devis passe « accepté » et l’opportunité liée « gagnée ».'), confirmLabel: t('Créer la facture') })) &&
+                  (await confirmDialog({ title: hasDeposit ? t('Facturer le solde ?') : t('Transformer en facture ?'), message: hasDeposit ? t('Une facture brouillon est créée avec les lignes du devis, moins les acomptes déjà facturés.') : t('Une facture brouillon est créée avec les mêmes lignes. Le devis passe « accepté » et l’opportunité liée « gagnée ».'), confirmLabel: t('Créer la facture') })) &&
                   convert.mutate()
                 }
                 loading={convert.isPending}
               >
-                <FileOutput className="h-4 w-4" /> {t("Transformer en facture")}
+                <FileOutput className="h-4 w-4" /> {hasDeposit ? t('Facturer le solde') : t('Transformer en facture')}
+              </Button>
+            )}
+            {billable && (
+              <Button variant="secondary" onClick={() => setDepositing(true)} disabled={busy}>
+                <Percent className="h-4 w-4" /> {t('Acompte')}
+              </Button>
+            )}
+            {doc.type === 'QUOTE' && (doc.status === 'SENT' || doc.status === 'ACCEPTED') && can('quotes.edit') && (
+              <Button variant="secondary" onClick={() => setSharing(true)}>
+                <Link2 className="h-4 w-4" /> {t('Lien client')}
+              </Button>
+            )}
+            {doc.type === 'QUOTE' && doc.status === 'REFUSED' && can('quotes.edit') && (
+              <Button variant="secondary" onClick={() => confirmStatus('SENT', t('Rouvrir ce devis ?'), t('Il repasse « envoyé » et la réponse du client est effacée (elle reste dans l’historique).'))} disabled={busy}>
+                <RotateCcw className="h-4 w-4" /> {t('Rouvrir')}
               </Button>
             )}
             {doc.type === 'QUOTE' && doc.status === 'SENT' && can('quotes.edit') && (
@@ -259,6 +350,7 @@ export default function DocumentViewPage() {
             ) : (
               doc.type === 'QUOTE' &&
               doc.status !== 'CANCELLED' &&
+              invoices.length === 0 &&
               can('quotes.edit') && (
                 <Button variant="danger" onClick={() => confirmStatus('CANCELLED', t('Annuler ce devis ?'), t('Cette action est définitive.'), true)} disabled={busy}>
                   {t("Annuler le devis")}
@@ -270,11 +362,17 @@ export default function DocumentViewPage() {
         <div className="mb-4 space-y-2">
           <ErrorBox error={setStatus.error || convert.error || remove.error || creditNote.error || remind.error || deletePayment.error} />
           {notice && <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{notice}</div>}
-          {(doc.source || doc.derived.length > 0 || doc.deal) && (
+          {doc.decidedBy && (
+            <div className={`rounded-lg border px-3 py-2 text-sm ${doc.status === 'REFUSED' ? 'border-red-200 bg-red-50 text-red-700' : 'border-emerald-200 bg-emerald-50 text-emerald-800'}`}>
+              {doc.status === 'REFUSED' ? t('Refusé en ligne par {name} le {date}', { name: doc.decidedBy, date: formatDate(doc.decidedAt, true) }) : t('Accepté en ligne par {name} le {date}', { name: doc.decidedBy, date: formatDate(doc.decidedAt, true) })}
+              {doc.decisionNote && <span className="block whitespace-pre-line">« {doc.decisionNote} »</span>}
+            </div>
+          )}
+          {(doc.source || doc.derived.length > 0 || doc.deal || doc.recurring) && (
             <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-500">
               {doc.source && (
                 <span>
-                  {isCredit ? t('Annule la facture') : t('Issu du devis')}{' '}
+                  {isCredit ? t('Annule la facture') : doc.isDeposit ? t('Acompte sur le devis') : t('Issu du devis')}{' '}
                   <Link to={`/documents/${doc.source.id}`} className="text-indigo-600 hover:underline">
                     {doc.source.number}
                   </Link>
@@ -282,12 +380,17 @@ export default function DocumentViewPage() {
               )}
               {doc.derived.map((d) => (
                 <span key={d.id}>
-                  {DOC_TYPES[d.type].label} :{' '}
+                  {d.isDeposit ? t('Acompte') : DOC_TYPES[d.type].label} :{' '}
                   <Link to={`/documents/${d.id}`} className="text-indigo-600 hover:underline">
                     {d.number.startsWith('BROUILLON-') ? t('brouillon') : d.number}
                   </Link>
                 </span>
               ))}
+              {doc.recurring && (
+                <Link to="/recurring" className="text-indigo-600 hover:underline">
+                  {t('Facture récurrente : {name}', { name: doc.recurring.name })}
+                </Link>
+              )}
               {doc.deal && <span>{t("Opportunité :")} {doc.deal.title}</span>}
             </div>
           )}
@@ -456,6 +559,8 @@ export default function DocumentViewPage() {
       </div>
 
       {mailing && <EmailDialog id={doc.id} number={doc.number} kind={mailing} onClose={() => setMailing(null)} />}
+      {depositing && <DepositModal doc={doc} onClose={() => setDepositing(false)} />}
+      {sharing && <ShareModal doc={doc} onClose={() => setSharing(false)} />}
       {paying && <PaymentModal doc={doc} remaining={remaining} onClose={() => setPaying(false)} />}
     </>
   );

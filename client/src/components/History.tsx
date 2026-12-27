@@ -20,6 +20,8 @@ export const AUDIT_ENTITIES: Record<string, string> = {
   target: t('Objectif'),
   customField: t('Champ personnalisé'),
   import: t('Import'),
+  recurring: t('Facture récurrente'),
+  automation: t('Automatisation'),
 };
 
 const ACTIONS: Record<string, string> = {
@@ -35,6 +37,14 @@ const ACTIONS: Record<string, string> = {
   IMPORT: t('a importé'),
   ATTACH: t('a ajouté un fichier à'),
   DETACH: t('a supprimé un fichier de'),
+  MERGE: t('a fusionné des doublons dans'),
+  SHARE: t('a ouvert le lien client de'),
+  UNSHARE: t('a fermé le lien client de'),
+  ACCEPT: t('a accepté'),
+  REFUSE: t('a refusé'),
+  RESET_LINK: t('a créé un lien de réinitialisation pour'),
+  LOGIN: t('s’est connecté(e) :'),
+  LOGIN_FAILED: t('n’a pas réussi à se connecter à'),
 };
 
 const FIELDS: Record<string, string> = {
@@ -46,9 +56,10 @@ const FIELDS: Record<string, string> = {
   total: t('Total TTC'), amountPaid: t('Encaissé'), creditNote: t('Avoir'), recipients: t('Destinataires'), attachment: t('Fichier'), sku: t('Référence'),
   unit: t('Unité'), unitPrice: t('P.U. HT'), taxRate: t('TVA %'), active: t('Actif'), roleId: t('Rôle'), password: t('Mot de passe'), permissions: t('Droits'),
   scope: t('Visibilité'), label: t('Nom'), options: t('Choix'), created: t('Lignes créées'), legalForm: t('Forme juridique'), registryNumber: t('N° registre du commerce'),
-  currency: t('Devise'), defaultTaxRate: t('TVA par défaut (%)'), paymentTerms: t('Délai de paiement (jours)'), bankDetails: t('Coordonnées bancaires (RIB / IBAN)'), documentFooter: t('Mentions de pied de page'),
+  currency: t('Devise'), duration: t('Durée'), twoFactor: t('Double authentification'), deposit: t('Facture d’acompte'), rule: t('Règle'), recurring: t('Facture récurrente'), merged: t('Fiches absorbées'),
+  mergedInto: t('Fusionnée dans'), everyMonths: t('Fréquence (mois)'), nextDate: t('Prochaine facture'), endDate: t('Fin'), autoIssue: t('Émission automatique'), autoEmail: t('Envoi automatique'), defaultTaxRate: t('TVA par défaut (%)'), paymentTerms: t('Délai de paiement (jours)'), bankDetails: t('Coordonnées bancaires (RIB / IBAN)'), documentFooter: t('Mentions de pied de page'),
 };
-const MONEY = ['amount', 'total', 'amountPaid', 'unitPrice', 'month'];
+const MONEY = ['amount', 'total', 'amountPaid', 'unitPrice', 'month', 'deposit'];
 const ENUMS: Record<string, string> = Object.fromEntries([
   ...STAGES.map((s) => [s.value, s.label]),
   ...CONTACT_STATUSES.map((s) => [s.value, s.label]),
@@ -69,6 +80,8 @@ function ChangeLine({ c }: { c: AuditChange }) {
   };
   const name = c.label ?? FIELDS[c.field] ?? c.field;
   if (c.field === 'password') return <li>{t('Mot de passe changé')}</li>;
+  if (c.field === 'config') return <li>{t('Réglages modifiés')}</li>;
+  if (c.field === 'twoFactor' && c.to === null) return <li>{t('Code de double authentification refusé')}</li>;
   if (c.field === 'permissions')
     return (
       <li className="break-words">

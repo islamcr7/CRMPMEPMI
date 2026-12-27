@@ -2,10 +2,13 @@ import { Router } from 'express';
 import { z } from 'zod';
 import type { DealStage, Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma.js';
-import { notFound, optDate, optId, optStr, qs } from '../lib/http.js';
+import { notFound, num, optDate, optId, optStr, qs } from '../lib/http.js';
 import { assertAssignable, scope, type AuthUser } from '../middleware/auth.js';
 import { relatedIncludes } from '../lib/visibility.js';
 import { audit, auditUpdate } from '../lib/audit.js';
+import { assertRefs } from '../lib/scopeRefs.js';
+import { onDealStage } from '../lib/automations.js';
+import { notify } from '../lib/notify.js';
 import { customSchema, mergeCustom } from '../lib/customFields.js';
 
 const router = Router();
@@ -28,7 +31,7 @@ const include = {
 
 const schema = z.object({
   title: z.string().trim().min(1, 'Titre requis').max(200),
-  amount: z.coerce.number().min(0).max(1e12).optional(),
+  amount: num(0, 999_999_999_999).optional(),
   stage: z.enum(STAGES).optional(),
   probability: z.coerce.number().int().min(0).max(100).optional(),
   expectedCloseDate: optDate,
@@ -91,10 +94,15 @@ function stageSideEffects(stage: DealStage | undefined, probability: number | un
   };
 }
 
+/** Prévient le nouveau responsable, sauf s'il s'attribue la fiche lui-même. */
+const notifyOwner = (u: AuthUser, d: { id: string; title: string; ownerId: string | null }) =>
+  d.ownerId && d.ownerId !== u.id ? notify([d.ownerId], 'DEAL_ASSIGNED', { title: d.title, by: u.name }, `/deals/${d.id}`) : undefined;
+
 router.post('/', async (req, res) => {
   const { custom: customPatch, ...data } = schema.parse(req.body);
   assertAssignable(req.user!, data.ownerId);
   const stage = data.stage ?? 'NEW';
+  await assertRefs(req.user!, data);
   const custom = await mergeCustom('DEAL', {}, customPatch);
   const deal = await prisma.deal.create({
     data: {
@@ -107,21 +115,32 @@ router.post('/', async (req, res) => {
     include,
   });
   await audit(req, 'CREATE', 'deal', auditRef(deal), custom.changes);
+  await notifyOwner(req.user!, deal);
+  await onDealStage(deal.id, deal.stage);
   res.status(201).json(deal);
 });
 
 router.patch('/:id', async (req, res) => {
   const { custom: customPatch, ...data } = schema.partial().parse(req.body);
   assertAssignable(req.user!, data.ownerId);
-  const current = await findScoped(String(req.params.id), req.user!);
-  const stageChanged = data.stage && data.stage !== current.stage;
-  const custom = await mergeCustom('DEAL', current.custom, customPatch);
-  const deal = await prisma.deal.update({
-    where: { id: current.id },
-    data: { ...data, custom: custom.data, ...(stageChanged ? stageSideEffects(data.stage, data.probability) : {}) },
-    include,
+  const found = await findScoped(String(req.params.id), req.user!);
+  await assertRefs(req.user!, data, found);
+  const { current, custom, stageChanged, deal } = await prisma.$transaction(async (tx) => {
+    // Relue sous verrou : deux demandes simultanées ne franchissent pas deux fois la même étape
+    await tx.$queryRaw`SELECT "id" FROM "Deal" WHERE "id" = ${found.id} FOR UPDATE`;
+    const current = await tx.deal.findUniqueOrThrow({ where: { id: found.id } });
+    const stageChanged = !!data.stage && data.stage !== current.stage;
+    const custom = await mergeCustom('DEAL', current.custom, customPatch);
+    const deal = await tx.deal.update({
+      where: { id: current.id },
+      data: { ...data, custom: custom.data, ...(stageChanged ? stageSideEffects(data.stage, data.probability) : {}) },
+      include,
+    });
+    return { current, custom, stageChanged, deal };
   });
   await auditUpdate(req, 'deal', auditRef(deal), current, deal, AUDITED, custom.changes);
+  if (deal.ownerId !== current.ownerId) await notifyOwner(req.user!, deal);
+  if (stageChanged) await onDealStage(deal.id, deal.stage);
   res.json(deal);
 });
 

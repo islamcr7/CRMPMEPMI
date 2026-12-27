@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { Plus, Upload } from 'lucide-react';
+import { Plus, Upload, CopyCheck } from 'lucide-react';
 import { CsvImport, ExportButton } from '../components/CsvImport';
 import { api, toQuery } from '../lib/api';
 import { useAuth } from '../lib/auth';
@@ -45,6 +45,9 @@ export default function ContactsPage() {
               </Button>
             )}
             <ExportButton entity="contacts" />
+            <Button variant="secondary" onClick={() => navigate('/duplicates/contact')}>
+              <CopyCheck className="h-4 w-4" /> {t('Doublons')}
+            </Button>
             {can('contacts.create') && (
             <Button onClick={() => setCreating(true)}>
               <Plus className="h-4 w-4" /> {t("Nouveau contact")}

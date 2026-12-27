@@ -8,9 +8,51 @@ import { formatDate } from '../lib/format';
 import type { AppRole, User } from '../types';
 import { Badge, Button, Card, ErrorBox, FormActions, Input, Modal, PageHeader, Select, Spinner } from '../components/ui';
 import { useUsers } from '../components/pickers';
-import { toast } from '../components/feedback';
+import { CopyField } from '../components/CopyField';
+import { confirmDialog, toast } from '../components/feedback';
 
 import { t, tMaybe } from '../lib/i18n';
+/** Accès perdu : lien à transmettre, ou retrait de la double authentification. */
+function AccessHelp({ user }: { user: User }) {
+  const qc = useQueryClient();
+  const link = useMutation({ mutationFn: () => api<{ path: string }>(`/users/${user.id}/reset-link`, 'POST') });
+  const reset = useMutation({
+    mutationFn: () => api(`/users/${user.id}/reset-2fa`, 'POST'),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['users'] });
+      toast.success(t('Double authentification retirée pour {name}', { name: user.name }));
+    },
+  });
+  return (
+    <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
+      <h3 className="text-xs font-medium text-slate-600">{t('Accès perdu')}</h3>
+      <ErrorBox error={link.error || reset.error} />
+      {link.data && (
+        <>
+          <CopyField label={t('Lien de réinitialisation')} value={window.location.origin + link.data.path} />
+          <p className="text-xs text-slate-500">{t('Transmettez ce lien à {name} en personne ou par un canal sûr. Il est valable 24 heures et ne sert qu’une fois.', { name: user.name })}</p>
+        </>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" size="sm" variant="secondary" loading={link.isPending} disabled={!user.active} onClick={() => link.mutate()}>
+          {t('Créer un lien de réinitialisation')}
+        </Button>
+        {user.twoFactor && (
+          <Button
+            type="button"
+            size="sm"
+            variant="danger"
+            loading={reset.isPending}
+            onClick={async () => (await confirmDialog({ title: t('Retirer la double authentification de {name} ?', { name: user.name }), message: t('Seul le mot de passe sera demandé à la prochaine connexion. Vérifiez d’abord que la demande vient bien de cette personne.'), confirmLabel: t('Retirer'), danger: true })) && reset.mutate()}
+          >
+            {t('Retirer la double authentification')}
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function UserForm({ user, onClose }: { user?: User; onClose: () => void }) {
   const qc = useQueryClient();
   const [name, setName] = useState(user?.name ?? '');
@@ -21,6 +63,7 @@ function UserForm({ user, onClose }: { user?: User; onClose: () => void }) {
   const effectiveRoleId = roleId || roles?.find((r) => r.id === 'role_sales')?.id || roles?.[0]?.id || '';
   const selectedRole = roles?.find((r) => r.id === effectiveRoleId);
   const [password, setPassword] = useState('');
+  const self = useAuth().user?.id === user?.id;
   const save = useMutation({
     mutationFn: () =>
       user
@@ -58,6 +101,12 @@ function UserForm({ user, onClose }: { user?: User; onClose: () => void }) {
             </p>
           )}
         </div>
+        {self ? (
+          <p className="text-xs text-slate-500">
+            {t('Votre mot de passe et votre double authentification se règlent dans')}{' '}
+            <Link to="/account" className="font-medium text-indigo-600 hover:underline">{t('Mon compte')}</Link>.
+          </p>
+        ) : (
         <Input
           label={user ? t('Nouveau mot de passe (laisser vide pour ne pas changer)') : t('Mot de passe initial *')}
           type="password"
@@ -67,6 +116,8 @@ function UserForm({ user, onClose }: { user?: User; onClose: () => void }) {
           onChange={(e) => setPassword(e.target.value)}
           required={!user}
         />
+        )}
+        {user && !self && <AccessHelp user={user} />}
         <FormActions onCancel={onClose} loading={save.isPending} />
       </form>
     </Modal>
@@ -137,6 +188,7 @@ export default function UsersPage() {
                     </td>
                     <td className="px-4 py-3">
                       <Badge tone={u.active ? 'green' : 'slate'}>{u.active ? t('Actif') : t('Désactivé')}</Badge>
+                      {u.twoFactor && <span className="ml-1.5 text-xs text-slate-500" title={t('Double authentification active')}>{t('2FA')}</span>}
                     </td>
                     <td className="hidden px-4 py-3 text-slate-600 md:table-cell">{formatDate(u.createdAt)}</td>
                     <td className="whitespace-nowrap px-4 py-3 text-right">

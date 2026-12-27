@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import {
   BarChart3,
   Building2,
+  CalendarDays,
   CheckSquare,
   ChevronDown,
   ChevronsLeft,
@@ -15,12 +16,14 @@ import {
   LogOut,
   Package,
   Receipt,
+  Repeat,
   Settings,
   ShieldCheck,
   SlidersHorizontal,
   UserCog,
   Users,
   Wallet,
+  Zap,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
@@ -78,6 +81,7 @@ const GROUPS: Group[] = [
               ? { value: c.myToday, tone: 'neutral', title: t('{n} tâche(s) aujourd’hui', { n: c.myToday }) }
               : null,
       },
+      { to: '/agenda', label: t('Agenda'), icon: CalendarDays, perm: 'activities.view' },
       { to: '/reports', label: t('Rapports'), icon: BarChart3, perm: 'reports.view' },
     ],
   },
@@ -93,6 +97,7 @@ const GROUPS: Group[] = [
         badge: (c) => (c.quotesPending ? { value: c.quotesPending, tone: 'neutral', title: t('{n} devis en attente de réponse', { n: c.quotesPending }) } : null),
       },
       { to: '/documents/invoices', label: t('Factures'), icon: Receipt, perm: 'invoices.view' },
+      { to: '/recurring', label: t('Factures récurrentes'), icon: Repeat, perm: 'invoices.view' },
       {
         to: '/collections',
         label: t('Recouvrement'),
@@ -109,6 +114,7 @@ const GROUPS: Group[] = [
     items: [
       { to: '/users', label: t('Utilisateurs'), icon: UserCog, perm: 'admin.users' },
       { to: '/roles', label: t('Rôles & droits'), icon: ShieldCheck, perm: 'admin.roles' },
+      { to: '/automations', label: t('Automatisations'), icon: Zap, perm: 'admin.automations' },
       { to: '/custom-fields', label: t('Champs personnalisés'), icon: SlidersHorizontal, perm: 'admin.fields' },
       { to: '/audit', label: t('Journal d’audit'), icon: History, perm: 'admin.audit' },
       { to: '/settings', label: t('Paramètres'), icon: Settings, perm: 'admin.settings' },
@@ -294,9 +300,9 @@ export function Sidebar({ onLogout, compact = false, onToggleCompact }: { onLogo
         {compact ? (
           <>
             {user && (
-              <span title={`${user.name} — ${tMaybe(user.roleName)}`}>
+              <NavLink to="/account" title={`${user.name} — ${t('Mon compte')}`} aria-label={t('Mon compte')}>
                 <Avatar name={user.name} />
-              </span>
+              </NavLink>
             )}
             <button onClick={onLogout} className="rounded-md p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700" title={t("Se déconnecter")} aria-label={t("Se déconnecter")}>
               <LogOut className="h-4 w-4" />
@@ -304,11 +310,13 @@ export function Sidebar({ onLogout, compact = false, onToggleCompact }: { onLogo
           </>
         ) : (
           <div className="flex items-center gap-3 px-2 py-2">
-            {user && <Avatar name={user.name} />}
-            <div className="min-w-0 flex-1">
-              <div className="truncate text-sm font-medium text-slate-800">{user?.name}</div>
-              <div className="truncate text-xs text-slate-500">{user?.roleName && tMaybe(user.roleName)}</div>
-            </div>
+            <NavLink to="/account" title={t('Mon compte')} className="flex min-w-0 flex-1 items-center gap-3 rounded-lg hover:opacity-80">
+              {user && <Avatar name={user.name} />}
+              <span className="min-w-0">
+                <span className="block truncate text-sm font-medium text-slate-800">{user?.name}</span>
+                <span className="block truncate text-xs text-slate-500">{user?.roleName && tMaybe(user.roleName)}</span>
+              </span>
+            </NavLink>
             <button onClick={onLogout} className="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700" title={t("Se déconnecter")} aria-label={t("Se déconnecter")}>
               <LogOut className="h-4 w-4" />
             </button>

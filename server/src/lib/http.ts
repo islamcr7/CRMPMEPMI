@@ -21,7 +21,8 @@ export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
   if (err instanceof ZodError) {
     res.status(400).json({
       error: 'Données invalides',
-      details: err.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
+      // Réponse bornée : une demande de milliers de lignes invalides ne doit pas en renvoyer autant
+      details: err.issues.slice(0, 20).map((i) => ({ path: i.path.join('.'), message: i.message })),
     });
     return;
   }
@@ -48,11 +49,23 @@ export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
     res.status(400).json({ error: 'Données invalides' });
     return;
   }
+  // Adresse illisible (%E0%A4%A) et autres erreurs signalées par Express
+  if (err instanceof URIError || (Number(err?.status) >= 400 && Number(err?.status) < 500)) {
+    res.status(400).json({ error: 'Demande invalide' });
+    return;
+  }
   console.error(err);
   res.status(500).json({ error: 'Erreur interne du serveur' });
 };
 
+/** Coupe un texte sans laisser une moitié d'emoji, que PostgreSQL refuserait. */
+export const clip = (s: string, max: number) => s.slice(0, max).replace(/[\uD800-\uDBFF]$/, '');
+
 /* ---------- Helpers de validation ---------- */
+
+/** Nombre, ou texte qui en contient un. Contrairement à z.coerce, null, [] et true sont refusés. */
+export const num = (min: number, max: number) =>
+  z.preprocess((v) => (typeof v === 'string' && v.trim() !== '' ? Number(v) : v), z.number({ message: 'Nombre invalide' }).finite().min(min).max(max));
 
 /** Chaîne optionnelle : "" devient null, undefined reste undefined (non modifié). */
 export const optStr = (max = 500) =>
@@ -76,16 +89,16 @@ export const optDate = z
     if (v === undefined) return undefined;
     if (v === null || v === '') return null;
     const d = new Date(v);
-    if (Number.isNaN(d.getTime())) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Date invalide' });
+    if (Number.isNaN(d.getTime()) || d.getFullYear() < 1900 || d.getFullYear() > 2200) {
+      ctx.addIssue({ code: 'custom', message: 'Date invalide' });
       return z.NEVER;
     }
     return d;
   });
 
 export function pagination(req: Request) {
-  const page = Math.max(1, Number(req.query.page) || 1);
-  const pageSize = Math.min(100, Math.max(1, Number(req.query.pageSize) || 25));
+  const page = Math.min(1e6, Math.max(1, Math.trunc(Number(req.query.page)) || 1));
+  const pageSize = Math.min(100, Math.max(1, Math.trunc(Number(req.query.pageSize)) || 25));
   return { skip: (page - 1) * pageSize, take: pageSize, page, pageSize };
 }
 

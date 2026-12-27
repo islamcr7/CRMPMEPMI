@@ -516,6 +516,8 @@ router.post('/chat', async (req, res) => {
   let transcript = body.transcript as ChatMessage[];
   const actions: Action[] = [];
   const open = unanswered(transcript);
+  // Avant toute action : un refus après coup ferait croire qu'elle n'a pas eu lieu
+  rateLimit(user.id);
 
   if (body.decision) {
     if (!open.length) throw new HttpError(409, 'Aucune action en attente de confirmation');
@@ -546,9 +548,17 @@ router.post('/chat', async (req, res) => {
     throw new HttpError(400, 'Message ou décision attendu');
   }
 
-  rateLimit(user.id);
   transcript = trimHistory(transcript);
-  const result = await runAgent(transcript, ctx);
+  const done = transcript.length;
+  const result = await runAgent(transcript, ctx).catch((e: unknown) => {
+    // Une action confirmée est faite, même si le modèle ne répond plus : on le dit, pour qu'elle ne soit pas refaite
+    if (!actions.length) throw e;
+    console.error('[assistant] réponse impossible après une action :', e instanceof Error ? e.message : e);
+    transcript.length = done;
+    const reply = body.lang === 'en' ? 'Your decision was applied, but the assistant could not reply. Do not confirm it again.' : 'Votre décision a été prise en compte, mais l’assistant n’a pas pu répondre. Ne la confirmez pas une seconde fois.';
+    transcript.push({ role: 'assistant', content: reply });
+    return { reply, pending: [] };
+  });
   res.json({ reply: result.reply, pending: result.pending, actions, transcript });
 });
 

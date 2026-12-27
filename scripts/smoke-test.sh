@@ -45,7 +45,7 @@ check "facture payée" "$(curl -s -b $TMP/a -X PATCH $B/documents/$INV -H "$J" -
 check "statut invalide pour une facture -> 400" "$(code -b $TMP/a -X PATCH $B/documents/$INV -H "$J" -d '{"status":"ACCEPTED"}')" 400
 
 echo "Paiements, relances, avoirs"
-INV2=$(curl -s -b $TMP/a -X POST $B/documents -H "$J" -d "{\"type\":\"INVOICE\",\"companyId\":\"$CO\",\"dueDate\":\"2020-01-01\",\"lines\":[{\"description\":\"Mission\",\"quantity\":1,\"unitPrice\":1000,\"taxRate\":20}]}" | pick 'd=>d.id')
+INV2=$(curl -s -b $TMP/a -X POST $B/documents -H "$J" -d "{\"type\":\"INVOICE\",\"companyId\":\"$CO\",\"issueDate\":\"2020-01-01\",\"dueDate\":\"2020-01-01\",\"lines\":[{\"description\":\"Mission\",\"quantity\":1,\"unitPrice\":1000,\"taxRate\":20}]}" | pick 'd=>d.id')
 check "paiement refusé sur brouillon -> 409" "$(code -b $TMP/a -X POST $B/documents/$INV2/payments -H "$J" -d '{"amount":100}')" 409
 curl -s -b $TMP/a -X PATCH $B/documents/$INV2 -H "$J" -d '{"status":"SENT"}' >/dev/null
 check "annulation directe d'une facture émise -> 409" "$(code -b $TMP/a -X PATCH $B/documents/$INV2 -H "$J" -d '{"status":"CANCELLED"}')" 409

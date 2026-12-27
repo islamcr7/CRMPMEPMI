@@ -27,8 +27,8 @@ declare global {
 
 export const AUTH_COOKIE = 'crm_token';
 
-export function signToken(userId: string) {
-  return jwt.sign({ sub: userId }, config.jwtSecret, { expiresIn: `${config.tokenTtlDays}d` });
+export function signToken(user: { id: string; sessionVersion: number }) {
+  return jwt.sign({ sub: user.id, v: user.sessionVersion }, config.jwtSecret, { expiresIn: `${config.tokenTtlDays}d`, algorithm: 'HS256' });
 }
 
 export const cookieOptions = {
@@ -56,10 +56,11 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
     return;
   }
   try {
-    const payload = jwt.verify(token, config.jwtSecret) as { sub: string };
+    const payload = jwt.verify(token, config.jwtSecret, { algorithms: ['HS256'] }) as unknown as { sub: string; v?: number };
     // Rôle relu à chaque requête : un changement de droits s'applique immédiatement
     const user = await prisma.user.findUnique({ where: { id: payload.sub }, include: { role: true } });
-    if (!user || !user.active) {
+    // Version de session : une session ouverte avant un changement de mot de passe ne vaut plus rien
+    if (!user || !user.active || (payload.v ?? 0) !== user.sessionVersion) {
       res.status(401).json({ error: 'Session invalide' });
       return;
     }
@@ -73,6 +74,11 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
 /* ---------------- Droits ---------------- */
 
 export const can = (user: AuthUser | undefined, perm: string) => !!user?.permissions.includes(perm);
+
+/** Peut-on accorder ces droits ? Seulement ceux qu'on possède soi-même, et pas une portée plus large. */
+export const canGrant = (u: AuthUser, r: { scope: 'OWN' | 'ALL'; permissions: string[] }) =>
+  r.permissions.every((p) => can(u, p)) && (u.scope === 'ALL' || r.scope === 'OWN');
+export const NO_GRANT = 'Vous ne pouvez pas accorder des droits que vous n’avez pas';
 
 export const FORBIDDEN = 'Vous n’avez pas le droit d’effectuer cette action';
 

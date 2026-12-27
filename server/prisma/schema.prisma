@@ -77,25 +77,52 @@ enum DocumentStatus {
 }
 
 model User {
-  id           String   @id @default(cuid())
-  email        String   @unique
-  name         String
-  passwordHash String
-  roleId       String
-  role         AppRole  @relation(fields: [roleId], references: [id], onDelete: Restrict)
-  active       Boolean  @default(true)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id             String    @id @default(cuid())
+  email          String    @unique
+  name           String
+  passwordHash   String
+  roleId         String
+  role           AppRole   @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  active         Boolean   @default(true)
+  /// Incrémenté pour fermer toutes les sessions ouvertes (mot de passe changé, compte désactivé…)
+  sessionVersion Int       @default(0)
+  /// Double authentification : secret chiffré, actif seulement si totpEnabledAt est renseigné
+  totpSecret     String?
+  totpEnabledAt  DateTime?
+  /// Dernier pas de temps accepté : un même code ne sert qu'une fois
+  totpLastStep   Int       @default(0)
+  /// Empreintes des codes de secours restants
+  recoveryCodes  String[]  @default([])
+  /// Empreinte du jeton de l'agenda partagé (Google Agenda, Outlook…)
+  calendarHash   String?   @unique
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
 
   companies          Company[]
   contacts           Contact[]
   deals              Deal[]
-  assignedActivities Activity[]    @relation("ActivityAssignee")
-  createdActivities  Activity[]    @relation("ActivityCreator")
+  assignedActivities Activity[]         @relation("ActivityAssignee")
+  createdActivities  Activity[]         @relation("ActivityCreator")
   documents          Document[]
   payments           Payment[]
   targets            SalesTarget[]
   attachments        Attachment[]
+  passwordResets     PasswordReset[]
+  notifications      Notification[]
+  recurring          RecurringInvoice[]
+}
+
+/// Lien de réinitialisation du mot de passe : usage unique, seule l'empreinte est conservée
+model PasswordReset {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
 }
 
 /// Profil de l'entreprise utilisatrice (en-tete des devis/factures). Une seule ligne, id = "default".
@@ -140,8 +167,9 @@ model Company {
   deals       Deal[]
   activities  Activity[]
   documents   Document[]
+  recurring   RecurringInvoice[]
   /// Valeurs des champs personnalisés : { idDuChamp: valeur }
-  custom      Json         @default("{}")
+  custom      Json               @default("{}")
   attachments Attachment[]
 
   @@index([name])
@@ -167,8 +195,9 @@ model Contact {
   deals       Deal[]
   activities  Activity[]
   documents   Document[]
+  recurring   RecurringInvoice[]
   /// Valeurs des champs personnalisés : { idDuChamp: valeur }
-  custom      Json         @default("{}")
+  custom      Json               @default("{}")
   attachments Attachment[]
 
   @@index([lastName])
@@ -203,65 +232,175 @@ model Deal {
 }
 
 model Activity {
-  id          String       @id @default(cuid())
-  type        ActivityType @default(TASK)
+  id          String          @id @default(cuid())
+  type        ActivityType    @default(TASK)
   subject     String
   description String?
   dueDate     DateTime?
-  done        Boolean      @default(false)
+  /// Durée en minutes (rendez-vous, appels), pour l'agenda
+  duration    Int?
+  done        Boolean         @default(false)
   completedAt DateTime?
   companyId   String?
-  company     Company?     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  company     Company?        @relation(fields: [companyId], references: [id], onDelete: Cascade)
   contactId   String?
-  contact     Contact?     @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  contact     Contact?        @relation(fields: [contactId], references: [id], onDelete: Cascade)
   dealId      String?
-  deal        Deal?        @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  deal        Deal?           @relation(fields: [dealId], references: [id], onDelete: Cascade)
   assigneeId  String?
-  assignee    User?        @relation("ActivityAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  assignee    User?           @relation("ActivityAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
   createdById String?
-  createdBy   User?        @relation("ActivityCreator", fields: [createdById], references: [id], onDelete: SetNull)
-  createdAt   DateTime     @default(now())
-  updatedAt   DateTime     @updatedAt
+  createdBy   User?           @relation("ActivityCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  /// Automatisation à l'origine de la tâche
+  ruleId      String?
+  rule        AutomationRule? @relation(fields: [ruleId], references: [id], onDelete: SetNull)
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
 
   @@index([assigneeId, done])
   @@index([dueDate])
 }
 
 model Document {
-  id             String         @id @default(cuid())
+  id             String            @id @default(cuid())
   type           DocumentType
-  number         String         @unique
-  status         DocumentStatus @default(DRAFT)
-  issueDate      DateTime       @default(now())
+  number         String            @unique
+  status         DocumentStatus    @default(DRAFT)
+  issueDate      DateTime          @default(now())
   dueDate        DateTime?
   notes          String?
-  subtotal       Decimal        @default(0) @db.Decimal(14, 2)
-  taxTotal       Decimal        @default(0) @db.Decimal(14, 2)
-  total          Decimal        @default(0) @db.Decimal(14, 2)
+  subtotal       Decimal           @default(0) @db.Decimal(14, 2)
+  taxTotal       Decimal           @default(0) @db.Decimal(14, 2)
+  total          Decimal           @default(0) @db.Decimal(14, 2)
   companyId      String
-  company        Company        @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  company        Company           @relation(fields: [companyId], references: [id], onDelete: Restrict)
   contactId      String?
-  contact        Contact?       @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  contact        Contact?          @relation(fields: [contactId], references: [id], onDelete: SetNull)
   dealId         String?
-  deal           Deal?          @relation(fields: [dealId], references: [id], onDelete: SetNull)
+  deal           Deal?             @relation(fields: [dealId], references: [id], onDelete: SetNull)
   /// Devis d'origine lorsqu'une facture est generee a partir d'un devis
   sourceId       String?
-  source         Document?      @relation("DocumentSource", fields: [sourceId], references: [id], onDelete: SetNull)
-  derived        Document[]     @relation("DocumentSource")
+  source         Document?         @relation("DocumentSource", fields: [sourceId], references: [id], onDelete: SetNull)
+  derived        Document[]        @relation("DocumentSource")
   /// Somme des paiements enregistrés (factures uniquement)
-  amountPaid     Decimal        @default(0) @db.Decimal(14, 2)
-  reminderCount  Int            @default(0)
+  amountPaid     Decimal           @default(0) @db.Decimal(14, 2)
+  reminderCount  Int               @default(0)
   lastReminderAt DateTime?
+  /// Facture d'acompte sur un devis (déduite de la facture de solde)
+  isDeposit      Boolean           @default(false)
+  /// Devis partagé en ligne : date de partage (null = lien fermé) et version du lien
+  sharedAt       DateTime?
+  shareVersion   Int               @default(0)
+  /// Réponse du client en ligne
+  decidedAt      DateTime?
+  decidedBy      String?
+  decisionNote   String?
+  /// Facture créée par une récurrence, pour une échéance donnée (une seule par échéance)
+  recurringId    String?
+  recurring      RecurringInvoice? @relation(fields: [recurringId], references: [id], onDelete: SetNull)
+  recurringFor   DateTime?         @db.Date
   ownerId        String?
-  owner          User?          @relation(fields: [ownerId], references: [id], onDelete: SetNull)
-  createdAt      DateTime       @default(now())
-  updatedAt      DateTime       @updatedAt
+  owner          User?             @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
 
   lines       DocumentLine[]
   payments    Payment[]
   attachments Attachment[]
 
+  @@unique([recurringId, recurringFor])
   @@index([type, status])
+}
+
+/// Facture créée automatiquement à intervalle régulier (abonnement, maintenance…)
+model RecurringInvoice {
+  id          String    @id @default(cuid())
+  name        String
+  companyId   String
+  company     Company   @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  contactId   String?
+  contact     Contact?  @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  ownerId     String?
+  owner       User?     @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+  /// 1 = tous les mois, 3 = trimestre, 6 = semestre, 12 = année
+  everyMonths Int       @default(1)
+  /// Jour du mois visé (31 = dernier jour des mois plus courts)
+  dayOfMonth  Int
+  nextDate    DateTime  @db.Date
+  endDate     DateTime? @db.Date
+  active      Boolean   @default(true)
+  /// Émettre directement (sinon : brouillon à relire) et envoyer par email
+  autoIssue   Boolean   @default(false)
+  autoEmail   Boolean   @default(false)
+  notes       String?
+  /// [{ description, quantity, unitPrice, taxRate, productId }]
+  lines       Json
+  subtotal    Decimal   @default(0) @db.Decimal(14, 2)
+  total       Decimal   @default(0) @db.Decimal(14, 2)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  documents Document[]
+
+  @@index([active, nextDate])
+}
+
+enum AutomationType {
+  /// Facture échue depuis N jours : relance par email ou tâche
+  INVOICE_OVERDUE
+  /// Devis sans réponse depuis N jours : tâche
+  QUOTE_PENDING
+  /// Opportunité arrivée à une étape : tâche
+  DEAL_STAGE
+  /// Opportunité sans activité depuis N jours : tâche
+  DEAL_STALE
+}
+
+model AutomationRule {
+  id          String         @id @default(cuid())
+  name        String
+  type        AutomationType
+  active      Boolean        @default(true)
+  /// Les factures et devis déjà concernés avant cette date sont ignorés
+  activatedAt DateTime       @default(now())
+  config      Json
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  runs       AutomationRun[]
+  activities Activity[]
+}
+
+/// Une exécution par règle et par cible : la clé unique empêche les doublons
+model AutomationRun {
+  id       String         @id @default(cuid())
+  ruleId   String
+  rule     AutomationRule @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+  key      String
+  label    String
+  link     String?
+  /// PENDING, OK, SKIPPED, ERROR
+  status   String         @default("PENDING")
+  message  String?
+  attempts Int            @default(1)
+  at       DateTime       @default(now())
+
+  @@unique([ruleId, key])
+  @@index([at])
+}
+
+/// Notification dans le CRM ; le texte est composé par l'interface, dans la langue de l'utilisateur
+model Notification {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind      String
+  params    Json      @default("{}")
+  link      String?
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, readAt, createdAt])
 }
 
 model Payment {
